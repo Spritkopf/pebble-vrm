@@ -1,0 +1,7 @@
+# Secrets / local config — never commit
+.token
+config.json
+
+# Build artifacts
+build/
+.lock-waf*
