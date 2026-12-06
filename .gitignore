@@ -5,3 +5,7 @@ config.json
 # Build artifacts
 build/
 .lock-waf*
+
+# Local dev environment
+.venv/
+.tools/

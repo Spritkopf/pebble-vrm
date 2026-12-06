@@ -1,0 +1,36 @@
+{
+  "name": "victron-vrm-app",
+  "author": "MakeAwesomeHappen",
+  "version": "1.0.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "victron-vrm-app",
+    "uuid": "3d676278-4656-4c7f-bebf-b920e728f15f",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": {
+      "AC_IMPORT": 0,
+      "AC_EXPORT": 1,
+      "PV_PRODUCTION": 2,
+      "AC_LOAD": 3,
+      "STATUS": 4
+    },
+    "resources": {
+      "media": []
+    }
+  }
+}
