@@ -2,13 +2,14 @@
 """Standalone VRM API verification harness (Sub-Task 1 of PLAN.md).
 
 Verifies authentication against the Victron VRM API v2, fetches the latest
-telemetry snapshot for an installation, and maps it to the four metrics the
-Pebble watchapp will display:
+telemetry snapshot for an installation, and maps it to the metrics the Pebble watchapp will display:
 
     AC Import      (W)  grid power coming IN from the grid
     AC Export      (W)  grid power fed BACK into the grid
     PV Production  (W)  solar/PV generation
     AC Load        (W)  consumption / loads
+    Battery SOC    (%)  current battery charge
+    Battery Power  (W)  battery charge (+) / discharge (-) power
 
 Usage:
     python3 scripts/verify_vrm.py            # uses .token + config.json / env
@@ -152,10 +153,16 @@ def parse_metrics(body: dict) -> dict:
                 (positive = import from grid, negative = export to grid)
       a1/a2/a3  AC Consumption L1/L2/L3, W (always >= 0)
       Pdc       PV - DC-coupled, W (total DC-coupled solar production)
+      bs        Battery SOC, % (rawValue numeric)
+      bp        Battery Power, W, SIGNED
+                (positive = charging, negative = discharging, per the
+                 Victron com.victronenergy.battery dbus spec /Dc/0/Power;
+                 sanity-check against a live charge/discharge cycle)
 
     Fallbacks:
       * grid per-phase power -> "Grid meter" device codes g1p/g2p/g3p
       * PV -> sum of "Solar Charger" PVP (PV power) across instances
+      * SOC -> "Battery Monitor" device code SOC ("State of charge")
     """
     records = body["records"]
     now = time.time()
@@ -187,7 +194,19 @@ def parse_metrics(body: dict) -> dict:
     ac_import = sum(max(0.0, g) for g in grid_w)
     ac_export = sum(max(0.0, -g) for g in grid_w)
 
-    timestamps = [r.get("timestamp") for r in (grid + load + pv)
+    # --- battery SOC (%) ---------------------------------------------------
+    soc = find_records(records, "System overview", code="bs")
+    if soc:
+        soc_pct = raw_value(soc[0])
+    else:  # fallback: battery monitor "State of charge"
+        soc_recs = find_records(records, "Battery Monitor", code="SOC")
+        soc_pct = raw_value(soc_recs[0]) if soc_recs else None
+
+    # --- battery power (W, signed: + = charging) ---------------------------
+    bp = find_records(records, "System overview", code="bp")
+    batt_power_w = raw_value(bp[0]) if bp else None
+
+    timestamps = [r.get("timestamp") for r in (grid + load + pv + soc + bp)
                   if isinstance(r.get("timestamp"), (int, float))]
     age_s = round(now - max(timestamps)) if timestamps else None
 
@@ -196,6 +215,8 @@ def parse_metrics(body: dict) -> dict:
         "ac_export_w": round(ac_export, 1),
         "pv_production_w": round(pv_w, 1),
         "ac_load_w": round(load_w, 1),
+        "battery_soc_pct": round(soc_pct, 1) if soc_pct is not None else None,
+        "battery_power_w": round(batt_power_w, 1) if batt_power_w is not None else None,
         "grid_phases_w": [round(g, 1) for g in grid_w],
         "data_age_s": age_s,
     }
@@ -226,6 +247,15 @@ def main() -> int:
     print(f"  AC Export     : {m['ac_export_w']:>9.1f} W")
     print(f"  PV Production : {m['pv_production_w']:>9.1f} W")
     print(f"  AC Load       : {m['ac_load_w']:>9.1f} W")
+    if m["battery_soc_pct"] is not None:
+        print(f"  Battery SOC   : {m['battery_soc_pct']:>9.1f} %")
+    else:
+        print("  Battery SOC   : n/a")
+    if m["battery_power_w"] is not None:
+        print(f"  Battery Power : {m['battery_power_w']:>9.1f} W  "
+              "(signed: + charging, - discharging)")
+    else:
+        print("  Battery Power : n/a")
     print(f"\n  raw grid phases (signed, + = import): {m['grid_phases_w']} W")
     if m["data_age_s"] is not None:
         print(f"  newest data point  : {m['data_age_s']} s ago")
