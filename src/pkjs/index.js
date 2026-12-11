@@ -1,21 +1,285 @@
-Pebble.addEventListener("ready", function (e) {
-  console.log("pkjs ready - baseline round-trip test");
+// Victron VRM PebbleKit JS (Sub-Task 3 of PLAN.md)
+//
+// Fetches live telemetry from the VRM API v2 and pushes the six metrics to the
+// watch over AppMessage:
+//   AC Import, AC Export, PV Production, AC Load, Battery SOC (%), Battery Power (W)
+//
+// Credentials are never hardcoded in source:
+//   1. localStorage (set via the Pebble configuration page below) takes precedence
+//   2. dev fallback: gitignored generated src/pkjs/credentials.js
+//      (created by scripts/gen_credentials.py from config.json + .token)
 
-  // Watch -> JS verification: log whatever the C app sent on startup.
-  // (Handled in the appmessage listener below.)
+var VRM_API_BASE = "https://vrmapi.victronenergy.com/v2";
+var STALE_AFTER_S = 15 * 60; // mark data older than this as stale
 
-  // JS -> Watch verification: send a test value for AC_IMPORT.
+var devCreds = require("./credentials.js");
+
+function getCredentials() {
+  var id = localStorage.getItem("vrm_installation_id") || "";
+  var token = localStorage.getItem("vrm_token") || "";
+  if (!id && devCreds.installationId) id = String(devCreds.installationId);
+  if (!token && devCreds.token) token = devCreds.token;
+  return { id: id, token: token };
+}
+
+// --- formatting -----------------------------------------------------------
+
+function fmtW(w) {
+  if (w === null || typeof w === "undefined") return "n/a";
+  if (Math.abs(w) >= 1000) return (w / 1000).toFixed(1) + " kW";
+  return Math.round(w) + " W";
+}
+
+function fmtPct(p) {
+  if (p === null || typeof p === "undefined") return "n/a";
+  return Math.round(p) + "%";
+}
+
+function nowHHMM() {
+  var d = new Date();
+  var h = d.getHours();
+  var m = d.getMinutes();
+  return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+}
+
+// --- diagnostics parsing (mirrors scripts/verify_vrm.py) ------------------
+//
+// GET /installations/{id}/diagnostics returns the latest value of every logged
+// attribute. "System overview" (virtual device, instance 0) carries:
+//   g1/g2/g3  Grid L1/L2/L3 power, W, signed (+ = import, - = export)
+//   a1/a2/a3  AC Consumption L1/L2/L3, W (>= 0)
+//   Pdc       PV DC-coupled, W
+//   bs        Battery SOC, %
+//   bp        Battery Power, W, signed (+ = charging, - = discharging)
+// Fallbacks: Grid meter g1p/g2p/g3p, Solar Charger PVP, Battery Monitor SOC.
+
+function findRecords(records, device, code) {
+  var out = [];
+  var dev = device.toLowerCase();
+  for (var i = 0; i < records.length; i++) {
+    var r = records[i];
+    if (String(r.Device || "").toLowerCase().indexOf(dev) === -1) continue;
+    if (code !== undefined && r.code !== code) continue;
+    out.push(r);
+  }
+  return out;
+}
+
+function rawValue(r) {
+  var v = r.rawValue;
+  if (typeof v === "number") return v;
+  var f = parseFloat(String(r.formattedValue || "").split(" ")[0]);
+  return isNaN(f) ? 0 : f;
+}
+
+function parseMetrics(body) {
+  var records = body.records || [];
+  var now = Math.floor(Date.now() / 1000);
+  var stamps = [];
+
+  function collect(arr) {
+    for (var i = 0; i < arr.length; i++) {
+      var t = arr[i].timestamp;
+      if (typeof t === "number") stamps.push(t);
+    }
+  }
+
+  // grid power per phase (signed)
+  var grid = findRecords(records, "System overview", "g1")
+    .concat(findRecords(records, "System overview", "g2"))
+    .concat(findRecords(records, "System overview", "g3"));
+  if (!grid.length) {
+    grid = findRecords(records, "Grid meter", "g1p")
+      .concat(findRecords(records, "Grid meter", "g2p"))
+      .concat(findRecords(records, "Grid meter", "g3p"));
+  }
+  collect(grid);
+  var gridW = [];
+  for (var i = 0; i < grid.length; i++) gridW.push(rawValue(grid[i]));
+
+  // AC load per phase
+  var load = findRecords(records, "System overview", "a1")
+    .concat(findRecords(records, "System overview", "a2"))
+    .concat(findRecords(records, "System overview", "a3"));
+  collect(load);
+  var loadW = 0;
+  for (var i = 0; i < load.length; i++) loadW += rawValue(load[i]);
+
+  // PV production
+  var pv = findRecords(records, "System overview", "Pdc");
+  var pvW;
+  if (pv.length) {
+    collect(pv);
+    pvW = rawValue(pv[0]);
+  } else {
+    var chargers = findRecords(records, "Solar Charger", "PVP");
+    collect(chargers);
+    pvW = 0;
+    for (var i = 0; i < chargers.length; i++) pvW += rawValue(chargers[i]);
+  }
+
+  // sign convention: + = import, - = export
+  var acImport = 0;
+  var acExport = 0;
+  for (var i = 0; i < gridW.length; i++) {
+    if (gridW[i] > 0) acImport += gridW[i];
+    else acExport += -gridW[i];
+  }
+
+  // battery SOC (%)
+  var soc = findRecords(records, "System overview", "bs");
+  var socPct = null;
+  if (soc.length) {
+    collect(soc);
+    socPct = rawValue(soc[0]);
+  } else {
+    var bm = findRecords(records, "Battery Monitor", "SOC");
+    if (bm.length) {
+      collect(bm);
+      socPct = rawValue(bm[0]);
+    }
+  }
+
+  // battery power (W, signed: + = charging)
+  var bp = findRecords(records, "System overview", "bp");
+  var battW = null;
+  if (bp.length) {
+    collect(bp);
+    battW = rawValue(bp[0]);
+  }
+
+  var newest = 0;
+  for (var i = 0; i < stamps.length; i++) {
+    if (stamps[i] > newest) newest = stamps[i];
+  }
+  var ageS = stamps.length ? now - newest : null;
+
+  return {
+    acImport: acImport,
+    acExport: acExport,
+    pvW: pvW,
+    loadW: loadW,
+    socPct: socPct,
+    battW: battW,
+    ageS: ageS,
+  };
+}
+
+// --- AppMessage / fetch ----------------------------------------------------
+
+function sendToWatch(payload) {
   Pebble.sendAppMessage(
-    { "AC_IMPORT": "JS->C OK" },
+    payload,
     function () {
-      console.log("AppMessage sent, ACK received");
+      console.log("AppMessage ACK: " + JSON.stringify(payload));
     },
     function (err) {
       console.log("AppMessage NACK: " + JSON.stringify(err));
     }
   );
+}
+
+function refresh() {
+  var creds = getCredentials();
+  if (!creds.id || !creds.token) {
+    sendToWatch({ STATUS: "No credentials configured" });
+    return;
+  }
+
+  sendToWatch({ STATUS: "Loading..." });
+
+  var xhr = new XMLHttpRequest();
+  xhr.open("GET", VRM_API_BASE + "/installations/" + creds.id + "/diagnostics", true);
+  xhr.setRequestHeader("x-authorization", "Token " + creds.token);
+  xhr.onload = function () {
+    if (xhr.status === 200) {
+      var body;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch (e) {
+        sendToWatch({ STATUS: "Bad JSON from VRM" });
+        return;
+      }
+      if (!body.success) {
+        sendToWatch({ STATUS: "VRM API error" });
+        return;
+      }
+      var m = parseMetrics(body);
+      var updated = nowHHMM();
+      var payload = {
+        AC_IMPORT: fmtW(m.acImport),
+        AC_EXPORT: fmtW(m.acExport),
+        PV_PRODUCTION: fmtW(m.pvW),
+        AC_LOAD: fmtW(m.loadW),
+        BATTERY_SOC: fmtPct(m.socPct),
+        BATTERY_POWER: fmtW(m.battW),
+        UPDATED: updated,
+      };
+      payload.STATUS =
+        m.ageS !== null && m.ageS > STALE_AFTER_S
+          ? "Updated " + updated + " (stale)"
+          : "Updated " + updated;
+      sendToWatch(payload);
+    } else if (xhr.status === 401 || xhr.status === 403) {
+      sendToWatch({ STATUS: "Auth failed (" + xhr.status + ")" });
+    } else if (xhr.status === 429) {
+      sendToWatch({ STATUS: "Rate limited (429)" });
+    } else {
+      sendToWatch({ STATUS: "HTTP " + xhr.status });
+    }
+  };
+  xhr.onerror = function () {
+    sendToWatch({ STATUS: "Network error" });
+  };
+  xhr.send();
+}
+
+// --- configuration page (showConfiguration / webviewclosed) ----------------
+
+var CONFIG_PAGE =
+  '<form action="https://config.invalid/done" method="get">' +
+  "<h3>Victron VRM credentials</h3>" +
+  '<label>Installation ID<br><input name="installation_id" value="' +
+  (localStorage.getItem("vrm_installation_id") || "") + '"></label><br>' +
+  '<label>Access token<br><input name="token" value="' +
+  (localStorage.getItem("vrm_token") || "") + '"></label><br>' +
+  '<button type="submit">Save</button></form>';
+
+Pebble.addEventListener("showConfiguration", function () {
+  Pebble.showConfiguration("data:text/html," + encodeURIComponent(CONFIG_PAGE));
+});
+
+Pebble.addEventListener("webviewclosed", function (e) {
+  if (!e.response) return;
+  var qs = String(e.response).split("?")[1] || "";
+  var params = {};
+  var parts = qs.split("&");
+  for (var i = 0; i < parts.length; i++) {
+    var eq = parts[i].indexOf("=");
+    if (eq > 0) {
+      params[decodeURIComponent(parts[i].slice(0, eq))] =
+        decodeURIComponent(parts[i].slice(eq + 1));
+    }
+  }
+  if (params.installation_id) {
+    localStorage.setItem("vrm_installation_id", params.installation_id);
+  }
+  if (params.token) {
+    localStorage.setItem("vrm_token", params.token);
+  }
+  refresh();
+});
+
+// --- events ----------------------------------------------------------------
+
+Pebble.addEventListener("ready", function () {
+  console.log("pkjs ready");
+  // Proactive initial fetch: avoids the startup AppMessage race (the watch's
+  // launch message can be sent before pkjs is connected and would be lost).
+  refresh();
 });
 
 Pebble.addEventListener("appmessage", function (e) {
   console.log("AppMessage from watch: " + JSON.stringify(e.payload));
+  if (e.payload && e.payload.REFRESH) refresh();
 });

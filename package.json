@@ -27,8 +27,15 @@
       "AC_EXPORT": 1,
       "PV_PRODUCTION": 2,
       "AC_LOAD": 3,
-      "STATUS": 4
+      "STATUS": 4,
+      "BATTERY_SOC": 5,
+      "BATTERY_POWER": 6,
+      "UPDATED": 7,
+      "REFRESH": 8
     },
+    "usesPermissions": [
+      "https://vrmapi.victronenergy.com/*"
+    ],
     "resources": {
       "media": []
     }

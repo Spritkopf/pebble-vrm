@@ -1,6 +1,7 @@
 # Secrets / local config — never commit
 .token
 config.json
+src/pkjs/credentials.js
 
 # Build artifacts
 build/
