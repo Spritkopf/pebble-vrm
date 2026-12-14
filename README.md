@@ -25,6 +25,11 @@ override the dev fallback. For a dev bundle with real fallback credentials from
 `config.json` + `.token`, build with `DEV_CREDS=1 pebble build` (which is what
 `scripts/run_emulator.sh` does).
 
+To try the Settings flow without a phone, run the app in the emulator and open
+the page in a desktop browser with `pebble emu-app-config`; saving there closes
+the loop through pkjs `localStorage` and refreshes the watch, just like on a
+real phone.
+
 ## Target platforms
 
 `targetPlatforms` in `package.json` controls which watches you build for. The

@@ -242,6 +242,10 @@ function refresh() {
 // Pebble.openURL (a data: URL needs no network permission). Saving navigates to
 // pebblejs://close#<query>, which the companion app intercepts and delivers
 // back as the webviewclosed response (e.response = the decoded fragment).
+// The emulator's browser flow (pebble emu-app-config / BrowserController)
+// instead passes its own close URL as a ?return_to query param; the page uses
+// it when present so the save loop is testable on the dev PC. On a phone the
+// param is absent and the pebblejs://close# default applies.
 
 function escAttr(s) {
   return String(s)
@@ -281,11 +285,16 @@ function buildConfigPage(currentId, currentToken) {
     "Clearing a field removes that credential.</p>" +
     "</form>" +
     "<script>" +
+    "function getQueryParam(name){" +
+    "var m=location.search.match(new RegExp('[?&]'+name+'=([^&]*)'));" +
+    "return m?decodeURIComponent(m[1]):null;" +
+    "}" +
     "document.getElementById('f').addEventListener('submit',function(ev){" +
     "ev.preventDefault();" +
     "var id=document.getElementById('iid').value.trim();" +
     "var tok=document.getElementById('tok').value.trim();" +
-    "document.location='pebblejs://close#installation_id='+encodeURIComponent(id)+" +
+    "var base=getQueryParam('return_to')||'pebblejs://close#';" +
+    "document.location=base+'installation_id='+encodeURIComponent(id)+" +
     "'&token='+encodeURIComponent(tok);" +
     "});" +
     "</script></body></html>"
