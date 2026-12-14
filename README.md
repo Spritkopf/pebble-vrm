@@ -17,10 +17,13 @@ pebble install --phone <ip>           # install to a paired phone
 
 `pebble build` regenerates `src/pkjs/credentials.js` (gitignored) automatically.
 Plain builds — including `pebble publish` — embed **empty** credentials, so
-release bundles never carry your installation ID or token; users enter them via
-the app's configuration page on the phone. For a dev bundle with real fallback
-credentials from `config.json` + `.token`, build with `DEV_CREDS=1 pebble build`
-(which is what `scripts/run_emulator.sh` does).
+release bundles never carry your installation ID or token. Users enter them on
+the phone: because `package.json` declares `"capabilities": ["configurable"]`,
+the app's page in the locker shows a **Settings** entry that opens a form for
+the installation ID and API token. Values are kept in pkjs `localStorage` and
+override the dev fallback. For a dev bundle with real fallback credentials from
+`config.json` + `.token`, build with `DEV_CREDS=1 pebble build` (which is what
+`scripts/run_emulator.sh` does).
 
 ## Target platforms
 

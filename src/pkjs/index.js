@@ -235,25 +235,77 @@ function refresh() {
 }
 
 // --- configuration page (showConfiguration / webviewclosed) ----------------
+//
+// package.json declares the "configurable" capability, so the phone app shows a
+// "Settings" entry for this app (Locker app page). Tapping it starts pkjs and
+// fires "showConfiguration"; within 10 s we must hand the phone a page URL via
+// Pebble.openURL (a data: URL needs no network permission). Saving navigates to
+// pebblejs://close#<query>, which the companion app intercepts and delivers
+// back as the webviewclosed response (e.response = the decoded fragment).
 
-var CONFIG_PAGE =
-  '<form action="https://config.invalid/done" method="get">' +
-  "<h3>Victron VRM credentials</h3>" +
-  '<label>Installation ID<br><input name="installation_id" value="' +
-  (localStorage.getItem("vrm_installation_id") || "") + '"></label><br>' +
-  '<label>Access token<br><input name="token" value="' +
-  (localStorage.getItem("vrm_token") || "") + '"></label><br>' +
-  '<button type="submit">Save</button></form>';
+function escAttr(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildConfigPage(currentId, currentToken) {
+  return (
+    '<!DOCTYPE html><html><head>' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    "<title>Victron VRM</title>" +
+    "<style>" +
+    "body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#111417;color:#e8ecef}" +
+    "h1{font-size:18px;margin:0 0 4px}" +
+    ".sub{color:#93a1ad;font-size:13px;margin:0 0 16px;line-height:1.4}" +
+    "label{display:block;font-size:13px;color:#c3ccd4;margin:12px 0 4px}" +
+    "input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border-radius:8px;" +
+    "border:1px solid #333c44;background:#1b2127;color:#fff}" +
+    "button{margin-top:20px;width:100%;padding:12px;font-size:16px;border:0;border-radius:8px;" +
+    "background:#0a84ff;color:#fff}" +
+    ".hint{font-size:12px;color:#7d8a94;margin-top:14px;line-height:1.4}" +
+    "</style></head><body>" +
+    "<h1>Victron VRM</h1>" +
+    '<p class="sub">Enter your VRM installation ID and API token ' +
+    "(VRM portal &rarr; Settings &rarr; Apps API).</p>" +
+    '<form id="f">' +
+    '<label for="iid">Installation ID</label>' +
+    '<input id="iid" name="installation_id" inputmode="numeric" value="' +
+    escAttr(currentId) + '">' +
+    '<label for="tok">Access token</label>' +
+    '<input id="tok" name="token" value="' + escAttr(currentToken) + '">' +
+    '<button type="submit">Save</button>' +
+    '<p class="hint">The watch refreshes automatically after saving. ' +
+    "Clearing a field removes that credential.</p>" +
+    "</form>" +
+    "<script>" +
+    "document.getElementById('f').addEventListener('submit',function(ev){" +
+    "ev.preventDefault();" +
+    "var id=document.getElementById('iid').value.trim();" +
+    "var tok=document.getElementById('tok').value.trim();" +
+    "document.location='pebblejs://close#installation_id='+encodeURIComponent(id)+" +
+    "'&token='+encodeURIComponent(tok);" +
+    "});" +
+    "</script></body></html>"
+  );
+}
 
 Pebble.addEventListener("showConfiguration", function () {
-  Pebble.showConfiguration("data:text/html," + encodeURIComponent(CONFIG_PAGE));
+  var creds = getCredentials();
+  var html = buildConfigPage(creds.id, creds.token);
+  Pebble.openURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
 });
 
 Pebble.addEventListener("webviewclosed", function (e) {
-  if (!e.response) return;
-  var qs = String(e.response).split("?")[1] || "";
+  if (!e || !e.response) return;
+  // The companion app delivers the pebblejs://close fragment, already
+  // URL-decoded (e.g. "installation_id=262411&token=abc"). Older Clay-style
+  // responses may carry a leading "?..."; handle both.
+  var raw = String(e.response).replace(/^\?+/, "");
   var params = {};
-  var parts = qs.split("&");
+  var parts = raw.split("&");
   for (var i = 0; i < parts.length; i++) {
     var eq = parts[i].indexOf("=");
     if (eq > 0) {
@@ -261,10 +313,10 @@ Pebble.addEventListener("webviewclosed", function (e) {
         decodeURIComponent(parts[i].slice(eq + 1));
     }
   }
-  if (params.installation_id) {
+  if (params.installation_id !== undefined) {
     localStorage.setItem("vrm_installation_id", params.installation_id);
   }
-  if (params.token) {
+  if (params.token !== undefined) {
     localStorage.setItem("vrm_token", params.token);
   }
   refresh();

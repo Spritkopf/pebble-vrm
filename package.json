@@ -22,6 +22,9 @@
     "watchapp": {
       "watchface": false
     },
+    "capabilities": [
+      "configurable"
+    ],
     "messageKeys": {
       "AC_IMPORT": 0,
       "AC_EXPORT": 1,
