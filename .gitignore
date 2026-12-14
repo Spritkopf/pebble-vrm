@@ -6,6 +6,7 @@ src/pkjs/credentials.js
 # Build artifacts
 build/
 .lock-waf*
+*__pycache__/
 
 # Local dev environment
 .venv/

@@ -10,6 +10,18 @@ pebble install --emulator emery       # install on the emery emulator
 pebble install --phone <ip>           # install to a paired phone
 ```
 
+> **Emulator:** requires current Pebble tooling — an up-to-date `qemu-pebble`
+> binary matched to your SDK version. Older builds assert-bootloop on
+> emery/flint/gabbro; use the latest release asset from
+> <https://github.com/coredevices/qemu/releases>.
+
+`pebble build` regenerates `src/pkjs/credentials.js` (gitignored) automatically.
+Plain builds — including `pebble publish` — embed **empty** credentials, so
+release bundles never carry your installation ID or token; users enter them via
+the app's configuration page on the phone. For a dev bundle with real fallback
+credentials from `config.json` + `.token`, build with `DEV_CREDS=1 pebble build`
+(which is what `scripts/run_emulator.sh` does).
+
 ## Target platforms
 
 `targetPlatforms` in `package.json` controls which watches you build for. The

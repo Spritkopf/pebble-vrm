@@ -4,6 +4,8 @@
 # Feel free to customize this to your needs.
 #
 import os.path
+import subprocess
+import sys
 
 top = '.'
 out = 'build'
@@ -25,6 +27,19 @@ def configure(ctx):
 
 def build(ctx):
     ctx.load('pebble_sdk')
+
+    # Regenerate src/pkjs/credentials.js (gitignored) so the pkjs bundle always
+    # finds the module required by src/pkjs/index.js. Safe by default: a plain
+    # `pebble build` / `pebble publish` is a release build and embeds empty
+    # credentials; set DEV_CREDS=1 to embed the real dev values from
+    # config.json + .token (scripts/run_emulator.sh does this for emulator runs).
+    cmd = [sys.executable, os.path.join('scripts', 'gen_credentials.py')]
+    if not os.environ.get('DEV_CREDS'):
+        cmd.append('--release')
+    try:
+        subprocess.check_call(cmd)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        ctx.fatal('credential generation failed: %s' % exc)
 
     build_worker = os.path.exists('worker_src')
     binaries = []

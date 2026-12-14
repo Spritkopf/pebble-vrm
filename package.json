@@ -1,6 +1,6 @@
 {
   "name": "victron-vrm-app",
-  "author": "MakeAwesomeHappen",
+  "author": "Ricardo Beck",
   "version": "1.0.0",
   "keywords": ["pebble-app"],
   "private": true,
