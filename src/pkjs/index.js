@@ -255,22 +255,52 @@ function escAttr(s) {
     .replace(/"/g, "&quot;");
 }
 
+// Visual style mirrors the Pebble companion app's light "Apps" screen:
+// white background, coral-red accent (#fa4a36), light-gray outlined controls
+// (#d0ccd5), muted gray helper text (#999), and a settings-style button
+// (white, salmon border, rounded corners, red gear icon, dark label).
+var GEAR_SVG =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="#fa4a36" aria-hidden="true">' +
+  '<path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58' +
+  'c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96' +
+  'c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84' +
+  'c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96' +
+  'c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58' +
+  'c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61' +
+  'l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54' +
+  'c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94' +
+  'l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58z' +
+  'M12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"' +
+  '/></svg>';
+
 function buildConfigPage(currentId, currentToken) {
   return (
-    '<!DOCTYPE html><html><head>' +
+    '<!DOCTYPE html><html lang="en"><head>' +
+    '<meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="color-scheme" content="light">' +
     "<title>Victron VRM</title>" +
     "<style>" +
-    "body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#111417;color:#e8ecef}" +
-    "h1{font-size:18px;margin:0 0 4px}" +
-    ".sub{color:#93a1ad;font-size:13px;margin:0 0 16px;line-height:1.4}" +
-    "label{display:block;font-size:13px;color:#c3ccd4;margin:12px 0 4px}" +
-    "input{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border-radius:8px;" +
-    "border:1px solid #333c44;background:#1b2127;color:#fff}" +
-    "button{margin-top:20px;width:100%;padding:12px;font-size:16px;border:0;border-radius:8px;" +
-    "background:#0a84ff;color:#fff}" +
-    ".hint{font-size:12px;color:#7d8a94;margin-top:14px;line-height:1.4}" +
+    "html{color-scheme:light}" +
+    "body{margin:0;background:#fff;color:#211f26;font-family:Roboto,-apple-system," +
+    "BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased}" +
+    ".page{max-width:480px;margin:0 auto;padding:22px 20px 30px;box-sizing:border-box}" +
+    "h1{margin:0 0 6px;font-size:30px;line-height:1.2;font-weight:500;color:#fa4a36}" +
+    ".sub{margin:0;font-size:14px;line-height:1.5;color:#999}" +
+    "form{margin-top:16px}" +
+    "label{display:block;margin:18px 2px 6px;font-size:13px;font-weight:500;color:#3d3a44}" +
+    "input{display:block;width:100%;box-sizing:border-box;padding:12px 14px;font-size:16px;" +
+    "color:#211f26;background:#fff;border:1.5px solid #d0ccd5;border-radius:10px;outline:none}" +
+    "input:focus{border-color:#fa4a36;box-shadow:0 0 0 3px rgba(250,74,54,.12)}" +
+    "button{display:inline-flex;align-items:center;gap:10px;margin-top:24px;padding:10px 16px;" +
+    "font-family:inherit;font-size:16px;font-weight:500;color:#2d2b31;background:#fff;" +
+    "border:2px solid #f6978c;border-radius:10px;cursor:pointer}" +
+    "button:hover{background:#fff8f7}" +
+    "button:active{background:#fdf0ee}" +
+    "button:focus-visible{outline:2px solid #fa4a36;outline-offset:2px}" +
+    ".hint{margin:18px 0 0;font-size:13px;line-height:1.5;color:#999}" +
     "</style></head><body>" +
+    '<div class="page">' +
     "<h1>Victron VRM</h1>" +
     '<p class="sub">Enter your VRM installation ID and API token ' +
     "(VRM portal &rarr; Settings &rarr; Apps API).</p>" +
@@ -280,10 +310,11 @@ function buildConfigPage(currentId, currentToken) {
     escAttr(currentId) + '">' +
     '<label for="tok">Access token</label>' +
     '<input id="tok" name="token" value="' + escAttr(currentToken) + '">' +
-    '<button type="submit">Save</button>' +
+    '<button type="submit">' + GEAR_SVG + "Save</button>" +
     '<p class="hint">The watch refreshes automatically after saving. ' +
     "Clearing a field removes that credential.</p>" +
     "</form>" +
+    "</div>" +
     "<script>" +
     "function getQueryParam(name){" +
     "var m=location.search.match(new RegExp('[?&]'+name+'=([^&]*)'));" +

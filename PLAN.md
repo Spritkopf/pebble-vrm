@@ -39,6 +39,7 @@ Everything is installed locally in this repo — do not install anything system-
 .venv/bin/pebble logs --emulator basalt         # stream logs from a running emulator
 .venv/bin/pebble emu-button click select --emulator basalt   # simulate a button press
 .venv/bin/pebble screenshot --emulator basalt /tmp/emu.png
+.venv/bin/pebble enu-app-config                 # emulate the application config page
 ```
 
 There is no `pebble launch` command; `pebble install --emulator ...` boots the emulator and installs/launches the app.
