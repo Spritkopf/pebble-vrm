@@ -1,43 +1,35 @@
+/*
+ * App shell shared by all platform targets: window lifecycle, AppMessage
+ * handling (JS -> watch telemetry, watch -> JS refresh requests) and button
+ * handling. All rendering goes through the display interface (display.h),
+ * whose implementation is selected per platform by screen width:
+ * display_small.c / display_large.c.
+ */
+
 #include <pebble.h>
-
-#define NUM_CELLS 6
-
-static Window *s_window;
-static TextLayer *s_title_layer;
-static TextLayer *s_updated_layer;
-static TextLayer *s_status_layer;
-static TextLayer *s_value_layers[NUM_CELLS];
-
-// Cell order: PV, Load, Import, Export, SOC, Battery
-static const char *const s_labels[NUM_CELLS] = {
-    "PV", "Load", "Import", "Export", "SOC", "Battery",
-};
-
-static void set_value(int idx, const char *text) {
-  text_layer_set_text(s_value_layers[idx], text);
-}
+#include "display.h"
 
 // --- AppMessage: JS -> Watch ---
 static void inbox_received_handler(DictionaryIterator *iter, void *context) {
   Tuple *t;
 
   t = dict_find(iter, MESSAGE_KEY_PV_PRODUCTION);
-  if (t) set_value(0, t->value->cstring);
+  if (t) display_set_value(CELL_PV, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_AC_LOAD);
-  if (t) set_value(1, t->value->cstring);
+  if (t) display_set_value(CELL_LOAD, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_AC_IMPORT);
-  if (t) set_value(2, t->value->cstring);
+  if (t) display_set_value(CELL_IMPORT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_AC_EXPORT);
-  if (t) set_value(3, t->value->cstring);
+  if (t) display_set_value(CELL_EXPORT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_BATTERY_SOC);
-  if (t) set_value(4, t->value->cstring);
+  if (t) display_set_value(CELL_SOC, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_BATTERY_POWER);
-  if (t) set_value(5, t->value->cstring);
+  if (t) display_set_value(CELL_BATTERY, t->value->cstring);
 
   t = dict_find(iter, MESSAGE_KEY_STATUS);
-  if (t) text_layer_set_text(s_status_layer, t->value->cstring);
+  if (t) display_set_status(t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_UPDATED);
-  if (t) text_layer_set_text(s_updated_layer, t->value->cstring);
+  if (t) display_set_updated(t->value->cstring);
 }
 
 static void inbox_dropped_handler(AppMessageResult reason, void *context) {
@@ -58,7 +50,7 @@ static void send_refresh(void) {
 }
 
 static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
-  text_layer_set_text(s_status_layer, "Refreshing...");
+  display_set_status("Refreshing...");
   send_refresh();
 }
 
@@ -67,84 +59,18 @@ static void click_config_provider(void *context) {
 }
 
 static void window_load(Window *window) {
-  Layer *window_layer = window_get_root_layer(window);
-  GRect bounds = layer_get_bounds(window_layer);
-  const int w = bounds.size.w;
-  const int h = bounds.size.h;
-  const bool narrow = (w < 200);
-
-  const int col_w = w / 2;
-  const int header_h = narrow ? 44 : 52;
-  const int grid_top = header_h;
-  const int row_h = (h - grid_top) / 3;
-
-  GFont f_title = narrow ? fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD)
-                         : fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  GFont f_small = narrow ? fonts_get_system_font(FONT_KEY_GOTHIC_09)
-                         : fonts_get_system_font(FONT_KEY_GOTHIC_14);
-  GFont f_value = narrow ? fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD)
-                         : fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
-
-  s_title_layer = text_layer_create(GRect(4, 2, col_w, 20));
-  text_layer_set_font(s_title_layer, f_title);
-  text_layer_set_text(s_title_layer, narrow ? "VRM" : "Victron VRM");
-  layer_add_child(window_layer, text_layer_get_layer(s_title_layer));
-
-  s_updated_layer = text_layer_create(GRect(col_w, 3, col_w - 4, 18));
-  text_layer_set_font(s_updated_layer, f_small);
-  text_layer_set_text_alignment(s_updated_layer, GTextAlignmentRight);
-  text_layer_set_text(s_updated_layer, "");
-  layer_add_child(window_layer, text_layer_get_layer(s_updated_layer));
-
-  s_status_layer = text_layer_create(GRect(4, 22, w - 8, 18));
-  text_layer_set_font(s_status_layer, f_small);
-  text_layer_set_text(s_status_layer, "Loading...");
-  layer_add_child(window_layer, text_layer_get_layer(s_status_layer));
-
-  // Vertical placement inside each cell: label on top, value below.
-  const int label_h = narrow ? 12 : 16;
-  const int value_h = narrow ? 22 : 32;
-
-  for (int i = 0; i < NUM_CELLS; i++) {
-    const int col = i % 2;
-    const int row = i / 2;
-    const int x = col * col_w;
-    const int y = grid_top + row * row_h;
-
-    TextLayer *label = text_layer_create(GRect(x, y, col_w, label_h));
-    text_layer_set_font(label, f_small);
-    text_layer_set_text_alignment(label, GTextAlignmentCenter);
-    text_layer_set_text(label, s_labels[i]);
-    layer_add_child(window_layer, text_layer_get_layer(label));
-
-    TextLayer *value = text_layer_create(GRect(x, y + label_h, col_w, value_h));
-    text_layer_set_font(value, f_value);
-    text_layer_set_text_alignment(value, GTextAlignmentCenter);
-    text_layer_set_text(value, "--");
-    layer_add_child(window_layer, text_layer_get_layer(value));
-    s_value_layers[i] = value;
-  }
+  display_build(window);
 
   // Best-effort refresh request on launch; pkjs also fetches proactively on
   // 'ready' so a lost startup message (pkjs race) does not matter.
   send_refresh();
 }
 
-static void destroy_layer(TextLayer **layer) {
-  if (*layer) {
-    text_layer_destroy(*layer);
-    *layer = NULL;
-  }
+static void window_unload(Window *window) {
+  display_destroy();
 }
 
-static void window_unload(Window *window) {
-  destroy_layer(&s_title_layer);
-  destroy_layer(&s_updated_layer);
-  destroy_layer(&s_status_layer);
-  for (int i = 0; i < NUM_CELLS; i++) {
-    destroy_layer(&s_value_layers[i]);
-  }
-}
+static Window *s_window;
 
 static void prv_init(void) {
   app_message_register_inbox_received(inbox_received_handler);

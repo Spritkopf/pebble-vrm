@@ -168,6 +168,36 @@ Notes:
      - **Credentials:** `scripts/gen_credentials.py` reads gitignored `config.json` (installation ID) + `.token` and writes gitignored `src/pkjs/credentials.js` (webpack `module.exports`, chmod 0600) as the pkjs dev fallback; localStorage (config page) wins. Run it before `pebble build`.
    - **Settings entry (fixed after first phone test):** the phone app only shows a Settings row when the pbw is configurable (`PebbleWebServices.kt`: `capabilities` contains `"configurable"` or a bundled `configPage`). `package.json` now declares `"capabilities": ["configurable"]`. The pkjs `showConfiguration` listener builds a small form page (prefilled from `localStorage`/dev fallback) and opens it with `Pebble.openURL('data:text/html;charset=utf-8,…')` — the old code called a non-existent `Pebble.showConfiguration()` and submitted to `https://config.invalid`, neither of which works on a real phone. Saving navigates to `pebblejs://close#installation_id=…&token=…`, which the companion app intercepts (`SettingsRequestInterceptor` in `WatchappSettingsScreen.kt`) and delivers back as the `webviewclosed` response; pkjs stores both keys in `localStorage` (empty values clear them) and calls `refresh()`.
      - **Settings page testable on the dev PC (verified without a phone):** with the emulator running (`scripts/run_emulator.sh basalt`), `pebble emu-app-config` fires `showConfiguration`; pypkjs serves the data-URI page at `http://localhost:<pypkjs-port>/config/<uuid>/` and the tool opens it in a desktop browser, passing its own `/close` URL as `?return_to=…` (the page honours that param; on a phone it is absent and the `pebblejs://close#` default applies). Save round-trip verified end-to-end: saving fake credentials made the watch show "Auth failed (401)" — proving localStorage overrides the dev fallback — and saving the real ones restored live metrics ("Updated 21:37"); pkjs persisted both keys under `<persist-dir>/localstorage/<uuid>.{dat,dir}` (the `.dir` index flushes lazily; `.dat` writes immediately). The page's save script is additionally unit-tested headlessly in both modes (default and `return_to`, encoded and raw).
-     - **`src/c/victron-vrm-app.c`:** 2×3 grid of label+value layers for the six metrics, header with title + last-updated, status line for loading/error, Select button sends `REFRESH`. Layout is resolution-adaptive (narrow vs. wide font/row sizing) so it reads correctly at both the emulator's 144×168 framebuffer and real basalt 480×360.
+     - **`src/c/victron-vrm-app.c`:** 2×3 grid of label+value layers for the six metrics, header with title + last-updated, status line for loading/error, Select button sends `REFRESH`. Layout is resolution-adaptive (narrow vs. wide font/row sizing) so it reads correctly at both the emulator's 144×168 framebuffer and real basalt 480×360. *(Superseded by Sub-Task 4: the narrow/wide layouts are now separate compile-time variants in `display_small.c` / `display_large.c`.)*
      - **Verified:** live values render (e.g. Load 9.5 kW, Import 9.6 kW, SOC 48%, "Updated 21:17"); Select-click refresh returns to "Updated …"; bad-token path shows "Auth failed (401)" with `--` placeholders; real token restored afterward.
      - **Note:** this qemu fork's basalt board exposes a 144×168 framebuffer (aplite-sized), so emulator screenshots are 144×168; the adaptive C layout keeps it readable and will use the larger fonts on a real 480×360 basalt.
+
+---
+
+## Sub-Task 4: Platform-Specific Display Split (Small Variant Frozen)
+
+Split the C app into a shared shell plus two display implementations selected at **compile time** by screen width, so high-res platforms (emery) can evolve independently of low-res ones.
+
+- Done: Refactor implemented and verified empirically (all 7 platforms build; emulator screenshots on basalt and emery confirm both layouts render unchanged, with live VRM data).
+
+### Structure (`src/c/`)
+
+- **`victron-vrm-app.c`** — shared shell for all platforms: window lifecycle, AppMessage handling (JS→watch telemetry, watch→JS `REFRESH`), Select-button handler. No rendering code.
+- **`display.h`** — display interface (`display_build`/`display_destroy`, `display_set_value/status/updated`) + `CellIndex` enum (`CELL_PV … CELL_BATTERY`).
+- **`display_small.c`** — low-res variant, compiled only when `PBL_DISPLAY_WIDTH < 200`: aplite/basalt/diorite/flint (144×168) and chalk (180×180, round). Original narrow layout (Gothic 09/14/18 fonts, 44 px header) kept verbatim.
+- **`display_large.c`** — high-res variant, compiled only when `PBL_DISPLAY_WIDTH >= 200`: emery (200×228) and gabbro (260×260, round). Original wide layout (Gothic 14/18/28 fonts, 52 px header) kept verbatim.
+
+Selection mechanism: the build system passes `PBL_DISPLAY_WIDTH=<n>` as a per-platform `-D` flag (see `pebble_sdk_platform.py` in the SDK), so each platform compiles exactly one variant and the other file becomes an empty translation unit (guarded by a sentinel typedef). No runtime branching, zero cost on any device; `pebble build` still builds all platforms into one `.pbw`.
+
+### Policy (applies from now on)
+
+- **All display changes go into `display_large.c`** (the emery/gabbro variant). Richer graphics for emery (bigger fonts, gauges, colors, touch via `PBL_TOUCH`) can be developed there freely — no backwards compatibility with low-res platforms is required or expected.
+- **`display_small.c` is FROZEN.** It is the fallback for older/lower-resolution devices and must not be modified unless the user explicitly asks for it. Do not "keep the two variants in sync" — divergence is intentional.
+- The shared shell (`victron-vrm-app.c`) and `pkjs` stay platform-agnostic; new display features should extend the `display.h` interface only if the shell genuinely needs them (e.g., new AppMessage keys), not for emery-only visuals.
+- Caveats: gabbro currently shares `display_large.c`; emery-only tweaks can be nested under `#if defined(PBL_PLATFORM_EMERY)` there. Neither variant accounts for round screens (unchanged from before).
+
+### Verified
+
+- `.venv/bin/pebble build` (with `DEV_CREDS=1`): all 7 platforms compile and link; exactly one display variant links per platform.
+- basalt emulator: small variant renders ("VRM" title, compact 2×3 grid) with live data ("Updated 10:07", PV 2.4 kW, Load 3.9 kW, SOC 76%).
+- emery emulator: large variant renders ("Victron VRM" title, larger fonts) with live data (PV 2.8 kW, SOC 76%).
