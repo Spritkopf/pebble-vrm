@@ -11,6 +11,7 @@ Do not hardcode real VRM installation IDs or access tokens in source files; load
 - **Watch vs. Phone Split:** Pebble C watchapps do not make direct HTTPS calls. Use **PebbleKit JS (`src/pkjs/index.js`)** to call the Victron VRM REST API over HTTPS, extract/format the six metrics, and send them to the C watchapp over **`AppMessage`**.
 - **Verify Before Building:** Always verify CLI/SDK availability, API responses, and emulator builds empirically before moving to the next phase. Report exact commands run, observed outputs, and any deviations or blockers.
 - **Keep Payloads Compact:** Send small, pre-formatted strings or integers over `AppMessage` and size `app_message_open()` buffers appropriately.
+- **Don't leave the emulator running:** once testing/screenshotting is done, kill the `qemu-pebble` process; the user starts it manually (`./scripts/run_emulator.sh`) if they want to look at it.
 
 ---
 
@@ -34,11 +35,11 @@ Everything is installed locally in this repo — do not install anything system-
 
 ```sh
 .venv/bin/pebble build                          # build all platforms -> build/victron-vrm.pbw
-.venv/bin/pebble install --emulator basalt      # launch emulator + install app
-.venv/bin/pebble install --emulator basalt --logs  # install and stream logs (incl. pkjs via pypkjs)
-.venv/bin/pebble logs --emulator basalt         # stream logs from a running emulator
-.venv/bin/pebble emu-button click select --emulator basalt   # simulate a button press
-.venv/bin/pebble screenshot --emulator basalt /tmp/emu.png
+.venv/bin/pebble install --emulator emery      # launch emulator + install app
+.venv/bin/pebble install --emulator emery --logs  # install and stream logs (incl. pkjs via pypkjs)
+.venv/bin/pebble logs --emulator emery         # stream logs from a running emulator
+.venv/bin/pebble emu-button click select --emulator emery   # simulate a button press
+.venv/bin/pebble screenshot --emulator emery /tmp/emu.png
 .venv/bin/pebble enu-app-config                 # emulate the application config page
 ```
 
@@ -72,22 +73,22 @@ Prerequisites: the local toolchain above (`.venv/`, `.tools/`) and credentials (
    ```
 4. **Boot the emulator and install/launch the app.** There is no `pebble launch`; `install` boots the emulator and launches the app:
    ```sh
-   .venv/bin/pebble install --emulator basalt
+   .venv/bin/pebble install --emulator emery
    ```
    To also stream logs (C app + pkjs via pypkjs), add `--logs`:
    ```sh
-   .venv/bin/pebble install --emulator basalt --logs
+   .venv/bin/pebble install --emulator emery --logs
    # or, against an already-running emulator:
-   .venv/bin/pebble logs --emulator basalt
+   .venv/bin/pebble logs --emulator emery
    ```
 5. **Interact with the running app:**
    - Manual refresh (Select button → `REFRESH` over AppMessage):
      ```sh
-     .venv/bin/pebble emu-button click select --emulator basalt
+     .venv/bin/pebble emu-button click select --emulator emery
      ```
    - Capture the watch screen (native framebuffer PNG; view with any image viewer or the `read` tool):
      ```sh
-     .venv/bin/pebble screenshot --emulator basalt /tmp/emu.png
+     .venv/bin/pebble screenshot --emulator emery /tmp/emu.png
      ```
      Give pkjs ~5–6 s after install to fetch live data before screenshotting.
 6. **Stop the emulator:** close its SDL window, or kill the `qemu-pebble` process.
@@ -95,6 +96,28 @@ Prerequisites: the local toolchain above (`.venv/`, `.tools/`) and credentials (
 Notes:
 - Credentials come from the gitignored `src/pkjs/credentials.js` dev fallback in the emulator. Every build regenerates it automatically: with `DEV_CREDS=1` set it holds the real values (so after editing `.token`/`config.json` just rebuild), while plain builds without it embed empty credentials. On a real phone the config page (`showConfiguration`/`webviewclosed` → `localStorage`) overrides it — the phone app shows a **Settings** entry for the installed app because `package.json` declares `"capabilities": ["configurable"]`.
 - This qemu fork's basalt board exposes a 144×168 framebuffer, so emulator screenshots are 144×168; the adaptive C layout keeps the UI readable there and uses larger fonts on a real 480×360 basalt.
+
+## Taking Screenshots of the Emulator
+
+Verified 2026-12-17 end-to-end on emery: `run_emulator.sh` → wait for live data → `uv run pebble screenshot` produced a 200×228 PNG rendering the large display variant with live VRM values (PV 1.1 kW, Load 3.9 kW, Import 4.0 kW, Export 0 W, SOC 86%, Battery 1.1 kW, "Updated 11:00").
+
+1. **Boot the emulator with the app installed** — `scripts/run_emulator.sh` runs steps 1–4 of "Running the App in the Emulator Manually" (env exports, `DEV_CREDS=1`, build, install). Its first argument is the platform, **defaulting to emery**:
+   ```sh
+   ./scripts/run_emulator.sh                 # boots + installs on emery
+   ./scripts/run_emulator.sh basalt          # any other platform explicitly
+   ```
+   It can run in its own terminal or be backgrounded (`setsid nohup ./scripts/run_emulator.sh >/tmp/run_emu.log 2>&1 &`); the emulator stays alive after `install` returns (`App install succeeded.`).
+2. **Wait ~5–6 s** after install so pkjs can fetch live VRM data before capturing — otherwise the screenshot shows placeholders/stale status.
+3. **Capture the screen** (env exports are required for any `pebble` command touching the emulator):
+   ```sh
+   export PEBBLE_QEMU_PATH=$PWD/.tools/bin/qemu-pebble
+   export LD_LIBRARY_PATH=$PWD/.tools/lib
+   uv run pebble screenshot --emulator emery /tmp/emu.png
+   ```
+   `uv run` just uses the repo's local `.venv`, so `.venv/bin/pebble screenshot --emulator emery /tmp/emu.png` is equivalent. Success prints `Saved screenshot to /tmp/emu.png` and writes the raw framebuffer as a PNG (exit 0).
+4. **What you get:** the framebuffer at the platform's real resolution — on this qemu fork emery captures are **200×228 native**, while basalt captures are 144×168 (aplite-sized, see note above). View with any image viewer or the agent `read` tool.
+
+Stop the emulator by closing its SDL window or killing the `qemu-pebble` process (`pkill -f qemu-pebble`). **Kill it when testing/screenshotting is done** — don't leave it running; the user starts it manually via `./scripts/run_emulator.sh` if they want to look at it.
 
 ---
 
