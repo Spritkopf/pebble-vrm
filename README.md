@@ -30,6 +30,19 @@ the page in a desktop browser with `pebble emu-app-config`; saving there closes
 the loop through pkjs `localStorage` and refreshes the watch, just like on a
 real phone.
 
+## Data refresh rate
+
+While the app is open, PebbleKit JS polls the VRM API every 30 seconds
+(`REFRESH_INTERVAL_MS` in `src/pkjs/index.js`; the select button forces an
+immediate refresh). Note that **the effective data refresh rate is limited by
+the API, not by this interval**: the `/diagnostics` endpoint returns the latest
+*logged* snapshot of each attribute, and a VRM installation only logs new
+values roughly once a minute (measured on a test installation: record
+timestamps advanced by exactly 60 s between snapshots). Polling faster than
+that re-fetches the same numbers — displayed values typically change about
+once a minute no matter how often we poll. Requests that are still in flight
+when the next tick fires are skipped, so slow responses never pile up.
+
 ## Target platforms
 
 `targetPlatforms` in `package.json` controls which watches you build for. The

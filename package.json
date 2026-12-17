@@ -36,7 +36,12 @@
       "REFRESH": 8
     },
     "usesPermissions": [
-      "https://vrmapi.victronenergy.com/*"
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": ["vrmapi.victronenergy.com"]
+        }
+      }
     ],
     "resources": {
       "media": []

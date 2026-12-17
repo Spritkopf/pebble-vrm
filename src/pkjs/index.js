@@ -12,8 +12,14 @@
 
 var VRM_API_BASE = "https://vrmapi.victronenergy.com/v2";
 var STALE_AFTER_S = 15 * 60; // mark data older than this as stale
+var REFRESH_INTERVAL_MS = 30000; // auto-refresh every 30 seconds
 
 var devCreds = require("./credentials.js");
+
+// --- auto-refresh state -----------------------------------------------------
+
+var refreshTimer = null;
+var isInFlight = false;
 
 function getCredentials() {
   var id = localStorage.getItem("vrm_installation_id") || "";
@@ -177,18 +183,20 @@ function sendToWatch(payload) {
 }
 
 function refresh() {
+  if (isInFlight) return; // skip if previous request still pending
   var creds = getCredentials();
   if (!creds.id || !creds.token) {
     sendToWatch({ STATUS: "No credentials configured" });
     return;
   }
 
-  sendToWatch({ STATUS: "Loading..." });
+  isInFlight = true;
 
   var xhr = new XMLHttpRequest();
   xhr.open("GET", VRM_API_BASE + "/installations/" + creds.id + "/diagnostics", true);
   xhr.setRequestHeader("x-authorization", "Token " + creds.token);
   xhr.onload = function () {
+    isInFlight = false;
     if (xhr.status === 200) {
       var body;
       try {
@@ -225,9 +233,22 @@ function refresh() {
     }
   };
   xhr.onerror = function () {
+    isInFlight = false;
     sendToWatch({ STATUS: "Network error" });
   };
   xhr.send();
+}
+
+function startAutoRefresh() {
+  if (refreshTimer) return;
+  refreshTimer = setInterval(refresh, REFRESH_INTERVAL_MS);
+}
+
+function stopAutoRefresh() {
+  if (refreshTimer) {
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
 }
 
 // --- configuration page (showConfiguration / webviewclosed) ----------------
@@ -328,7 +349,18 @@ function buildConfigPage(currentId, currentToken) {
   );
 }
 
+// --- events ----------------------------------------------------------------
+
+Pebble.addEventListener("ready", function () {
+  console.log("pkjs ready");
+  // Proactive initial fetch: avoids the startup AppMessage race (the watch's
+  // launch message can be sent before pkjs is connected and would be lost).
+  refresh();
+  startAutoRefresh();
+});
+
 Pebble.addEventListener("showConfiguration", function () {
+  stopAutoRefresh();
   var creds = getCredentials();
   var html = buildConfigPage(creds.id, creds.token);
   Pebble.openURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
@@ -356,15 +388,7 @@ Pebble.addEventListener("webviewclosed", function (e) {
     localStorage.setItem("vrm_token", params.token);
   }
   refresh();
-});
-
-// --- events ----------------------------------------------------------------
-
-Pebble.addEventListener("ready", function () {
-  console.log("pkjs ready");
-  // Proactive initial fetch: avoids the startup AppMessage race (the watch's
-  // launch message can be sent before pkjs is connected and would be lost).
-  refresh();
+  startAutoRefresh();
 });
 
 Pebble.addEventListener("appmessage", function (e) {
