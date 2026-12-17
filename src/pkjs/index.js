@@ -1,8 +1,9 @@
 // Victron VRM PebbleKit JS (Sub-Task 3 of PLAN.md)
 //
-// Fetches live telemetry from the VRM API v2 and pushes the six metrics to the
+// Fetches live telemetry from the VRM API v2 and pushes the metrics to the
 // watch over AppMessage:
-//   AC Import, AC Export, PV Production, AC Load, Battery SOC (%), Battery Power (W)
+//   Grid (AC Import + AC Export), PV Production, AC Load,
+//   Battery SOC (%), Battery Power (W)
 //
 // Credentials are never hardcoded in source:
 //   1. localStorage (set via the Pebble configuration page below) takes precedence
@@ -118,13 +119,10 @@ function parseMetrics(body) {
     for (var i = 0; i < chargers.length; i++) pvW += rawValue(chargers[i]);
   }
 
-  // sign convention: + = import, - = export
-  var acImport = 0;
-  var acExport = 0;
-  for (var i = 0; i < gridW.length; i++) {
-    if (gridW[i] > 0) acImport += gridW[i];
-    else acExport += -gridW[i];
-  }
+  // Grid card = Import + Export (total flow through the grid). Per-phase
+  // signed power (+ = import, - = export), summed by magnitude.
+  var gridFlowW = 0;
+  for (var i = 0; i < gridW.length; i++) gridFlowW += Math.abs(gridW[i]);
 
   // battery SOC (%)
   var soc = findRecords(records, "System overview", "bs");
@@ -155,8 +153,7 @@ function parseMetrics(body) {
   var ageS = stamps.length ? now - newest : null;
 
   return {
-    acImport: acImport,
-    acExport: acExport,
+    gridFlowW: gridFlowW,
     pvW: pvW,
     loadW: loadW,
     socPct: socPct,
@@ -207,8 +204,7 @@ function refresh() {
       var m = parseMetrics(body);
       var updated = nowHHMM();
       var payload = {
-        AC_IMPORT: fmtW(m.acImport),
-        AC_EXPORT: fmtW(m.acExport),
+        GRID: fmtW(m.gridFlowW),
         PV_PRODUCTION: fmtW(m.pvW),
         AC_LOAD: fmtW(m.loadW),
         BATTERY_SOC: fmtPct(m.socPct),

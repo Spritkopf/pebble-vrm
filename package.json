@@ -26,8 +26,7 @@
       "configurable"
     ],
     "messageKeys": {
-      "AC_IMPORT": 0,
-      "AC_EXPORT": 1,
+      "GRID": 0,
       "PV_PRODUCTION": 2,
       "AC_LOAD": 3,
       "STATUS": 4,

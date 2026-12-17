@@ -215,7 +215,7 @@ Selection mechanism: the build system passes `PBL_DISPLAY_WIDTH=<n>` as a per-pl
 ### Policy (applies from now on)
 
 - **All display changes go into `display_large.c`** (the emery/gabbro variant). Richer graphics for emery (bigger fonts, gauges, colors, touch via `PBL_TOUCH`) can be developed there freely — no backwards compatibility with low-res platforms is required or expected.
-- **`display_small.c` is FROZEN.** It is the fallback for older/lower-resolution devices and must not be modified unless the user explicitly asks for it. Do not "keep the two variants in sync" — divergence is intentional.
+- **`display_small.c` is FROZEN.** It is the fallback for older/lower-resolution devices and must not be modified unless the user explicitly asks for it. Do not "keep the two variants in sync" — divergence is intentional. *(Superseded for layout by the 4-card rework below — the user explicitly authorised the change.)*
 - The shared shell (`victron-vrm-app.c`) and `pkjs` stay platform-agnostic; new display features should extend the `display.h` interface only if the shell genuinely needs them (e.g., new AppMessage keys), not for emery-only visuals.
 - Caveats: gabbro currently shares `display_large.c`; emery-only tweaks can be nested under `#if defined(PBL_PLATFORM_EMERY)` there. Neither variant accounts for round screens (unchanged from before).
 
@@ -224,3 +224,31 @@ Selection mechanism: the build system passes `PBL_DISPLAY_WIDTH=<n>` as a per-pl
 - `.venv/bin/pebble build` (with `DEV_CREDS=1`): all 7 platforms compile and link; exactly one display variant links per platform.
 - basalt emulator: small variant renders ("VRM" title, compact 2×3 grid) with live data ("Updated 10:07", PV 2.4 kW, Load 3.9 kW, SOC 76%).
 - emery emulator: large variant renders ("Victron VRM" title, larger fonts) with live data (PV 2.8 kW, SOC 76%).
+
+---
+
+## Display Arrangement (current)
+
+Supersedes the six-metric descriptions above (Sub-Tasks 1–3) and the frozen-small-variant policy in Sub-Task 4 for layout purposes: the user explicitly requested the 4-item rework, and `display_small.c` was adapted accordingly.
+
+The app shows **four** values, arranged as a **2×2 grid on both variants**:
+
+```
+------ -----
+|GRID| |LOAD|
+------ -----
+|BAT | | PV |
+-----  -----
+```
+
+- **Grid** — top-left; sum of per-phase import + export (`Σ |gN|`, aggregated in pkjs), AppMessage key `GRID`.
+- **Load** — top-right; AC consumption, unchanged (`AC_LOAD`).
+- **Bat** — bottom-left; Battery SOC stacked above battery power on two lines. `BATTERY_SOC` feeds `display_set_value`, `BATTERY_POWER` feeds `display_set_sub_value`. Large variant: two text layers inside the card; small variant: label + SOC + power as three centred lines.
+- **PV** — bottom-right; unchanged (`PV_PRODUCTION`).
+
+Cell order in code is GRID, LOAD, BAT, PV (`CELL_GRID … CELL_PV` in `display.h`); each variant maps those indices to its own geometry:
+
+- `display_large.c`: card-style quadrants (border plate + inner surface), 52 px header.
+- `display_small.c`: plain centred text layers per quadrant (no card plates), 44 px header. The 2×2 rewrite also fixed the previously blank Bat value row on basalt/chalk, which was tied to the old full-width-row geometry.
+
+Verified with emulator screenshots on emery (large) and basalt + chalk (small).

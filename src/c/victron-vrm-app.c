@@ -13,18 +13,16 @@
 static void inbox_received_handler(DictionaryIterator *iter, void *context) {
   Tuple *t;
 
-  t = dict_find(iter, MESSAGE_KEY_PV_PRODUCTION);
-  if (t) display_set_value(CELL_PV, t->value->cstring);
+  t = dict_find(iter, MESSAGE_KEY_GRID);
+  if (t) display_set_value(CELL_GRID, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_AC_LOAD);
   if (t) display_set_value(CELL_LOAD, t->value->cstring);
-  t = dict_find(iter, MESSAGE_KEY_AC_IMPORT);
-  if (t) display_set_value(CELL_IMPORT, t->value->cstring);
-  t = dict_find(iter, MESSAGE_KEY_AC_EXPORT);
-  if (t) display_set_value(CELL_EXPORT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_BATTERY_SOC);
-  if (t) display_set_value(CELL_SOC, t->value->cstring);
+  if (t) display_set_value(CELL_BAT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_BATTERY_POWER);
-  if (t) display_set_value(CELL_BATTERY, t->value->cstring);
+  if (t) display_set_sub_value(CELL_BAT, t->value->cstring);
+  t = dict_find(iter, MESSAGE_KEY_PV_PRODUCTION);
+  if (t) display_set_value(CELL_PV, t->value->cstring);
 
   t = dict_find(iter, MESSAGE_KEY_STATUS);
   if (t) display_set_status(t->value->cstring);

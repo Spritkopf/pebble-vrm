@@ -2,7 +2,8 @@
  * Display variant for high-resolution screens (width >= 200):
  * emery (200x228) and gabbro (260x260, round).
  *
- * Layout: title/status header on top, then a 2x3 grid of telemetry cells.
+ * Layout: title/status header on top, then a 2x2 grid of telemetry cards
+ * (Grid, Load, Bat, PV); the Bat card stacks SOC above battery power.
  * Each cell is a "card": the page background sits one lightness step below
  * the card surface, so the cells read as slightly raised panels instead of
  * holes in a pure-black canvas.
@@ -47,17 +48,18 @@ static TextLayer *s_title_layer;
 static TextLayer *s_updated_layer;
 static TextLayer *s_status_layer;
 static TextLayer *s_value_layers[NUM_CELLS];
+static TextLayer *s_sub_layers[NUM_CELLS]; // second line, Bat card only
 static TextLayer *s_plate_layers[NUM_CELLS];
 static TextLayer *s_filler_layers[NUM_CELLS];
 
 static const char *const s_labels[NUM_CELLS] = {
-    "PV", "Load", "Import", "Export", "SOC", "Battery",
+    "Grid", "Load", "Bat", "PV",
 };
 
 // Absolute screen rectangle of grid slot `index` for a screen of size (w, h).
 static GRect cell_slot(int index, int w, int h) {
   const int col_w = w / 2;
-  const int row_h = (h - HEADER_H) / 3;
+  const int row_h = (h - HEADER_H) / 2;
   return GRect((index % 2) * col_w,
                HEADER_H + (index / 2) * row_h,
                col_w, row_h);
@@ -100,16 +102,21 @@ void display_build(Window *window) {
   text_layer_set_text(s_status_layer, "Loading...");
   layer_add_child(window_layer, text_layer_get_layer(s_status_layer));
 
-  // Vertical placement inside each cell: label on top, value below, the pair
-  // centred as a block within the card surface.
+  // Vertical placement inside each cell: label on top, value(s) below, the
+  // block centred within the card surface. The Bat card stacks two values
+  // (SOC above battery power); every other card has a single value.
   const int label_h = 16;
   const int value_h = 32;
+  const int bat_value_h = 30;
 
   for (int i = 0; i < NUM_CELLS; i++) {
     const GRect slot = cell_slot(i, w, h);
     const GRect frame = grect_inset(slot, GEdgeInsets(CELL_GUTTER));
     const GRect surface = grect_inset(frame, GEdgeInsets(CELL_FRAME_W));
-    const int top = surface.origin.y + (surface.size.h - label_h - value_h) / 2;
+    const bool has_sub = (i == CELL_BAT);
+    const int v1_h = has_sub ? bat_value_h : value_h;
+    const int content_h = label_h + v1_h + (has_sub ? bat_value_h : 0);
+    const int top = surface.origin.y + (surface.size.h - content_h) / 2;
 
     // Border plate: opaque light step-3 rectangle behind the surface.
     TextLayer *plate = text_layer_create(frame);
@@ -138,14 +145,26 @@ void display_build(Window *window) {
     layer_add_child(window_layer, text_layer_get_layer(label));
 
     TextLayer *value = text_layer_create(
-        GRect(surface.origin.x, top + label_h,
-              surface.size.w, surface.origin.y + surface.size.h - top - label_h));
+        GRect(surface.origin.x, top + label_h, surface.size.w, v1_h));
     text_layer_set_background_color(value, CARD_FILL);
     text_layer_set_font(value, f_value);
     text_layer_set_text_alignment(value, GTextAlignmentCenter);
     text_layer_set_text(value, "--");
     layer_add_child(window_layer, text_layer_get_layer(value));
     s_value_layers[i] = value;
+
+    if (has_sub) {
+      // Second line of the Bat card: battery power below the SOC.
+      TextLayer *sub = text_layer_create(
+          GRect(surface.origin.x, top + label_h + v1_h, surface.size.w,
+                surface.origin.y + surface.size.h - top - label_h - v1_h));
+      text_layer_set_background_color(sub, CARD_FILL);
+      text_layer_set_font(sub, f_value);
+      text_layer_set_text_alignment(sub, GTextAlignmentCenter);
+      text_layer_set_text(sub, "--");
+      layer_add_child(window_layer, text_layer_get_layer(sub));
+      s_sub_layers[i] = sub;
+    }
   }
 }
 
@@ -171,6 +190,10 @@ void display_destroy(void) {
       text_layer_destroy(s_filler_layers[i]);
       s_filler_layers[i] = NULL;
     }
+    if (s_sub_layers[i]) {
+      text_layer_destroy(s_sub_layers[i]);
+      s_sub_layers[i] = NULL;
+    }
     if (s_value_layers[i]) {
       text_layer_destroy(s_value_layers[i]);
       s_value_layers[i] = NULL;
@@ -180,6 +203,11 @@ void display_destroy(void) {
 
 void display_set_value(int cell, const char *text) {
   text_layer_set_text(s_value_layers[cell], text);
+}
+
+void display_set_sub_value(int cell, const char *text) {
+  if (cell < 0 || cell >= NUM_CELLS || !s_sub_layers[cell]) return;
+  text_layer_set_text(s_sub_layers[cell], text);
 }
 
 void display_set_status(const char *text) {
