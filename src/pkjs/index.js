@@ -125,10 +125,10 @@ function parseMetrics(body) {
     for (var i = 0; i < chargers.length; i++) pvW += rawValue(chargers[i]);
   }
 
-  // Grid card = Import + Export (total flow through the grid). Per-phase
-  // signed power (+ = import, - = export), summed by magnitude.
+  // Grid card = net grid flow: signed sum of per-phase power (+ = import,
+  // - = export), so exporting phases cancel importing ones.
   var gridFlowW = 0;
-  for (var i = 0; i < gridW.length; i++) gridFlowW += Math.abs(gridW[i]);
+  for (var i = 0; i < gridW.length; i++) gridFlowW += gridW[i];
 
   // battery SOC (%)
   var soc = findRecords(records, "System overview", "bs");

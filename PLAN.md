@@ -241,7 +241,7 @@ The app shows **four** values, arranged as a **2×2 grid on both variants**:
 -----  -----
 ```
 
-- **Grid** — top-left; sum of per-phase import + export (`Σ |gN|`, aggregated in pkjs), AppMessage key `GRID`.
+- **Grid** — top-left; net grid flow: signed sum of per-phase power (`Σ gN`, aggregated in pkjs; positive = importing, negative = exporting), AppMessage key `GRID`.
 - **Load** — top-right; AC consumption, unchanged (`AC_LOAD`).
 - **Bat** — bottom-left; Battery SOC stacked above battery power on two lines. `BATTERY_SOC` feeds `display_set_value`, `BATTERY_POWER` feeds `display_set_sub_value`. Large variant: two text layers inside the card; small variant: label + SOC + power as three centred lines.
 - **PV** — bottom-right; unchanged (`PV_PRODUCTION`).
