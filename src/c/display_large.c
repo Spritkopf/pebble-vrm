@@ -4,15 +4,15 @@
  *
  * Layout: title/status header on top, then a 2x2 grid of telemetry cards
  * (Grid, Load, Bat, PV); the Bat card stacks SOC above battery power.
- * Each cell is a "card": the page background sits one lightness step below
- * the card surface, so the cells read as slightly raised panels instead of
- * holes in a pure-black canvas.
+ * Each cell is a "card" with its own hue (Grid red, Load green, Bat blue,
+ * PV yellow) on a charcoal page, so the cells read as raised coloured
+ * panels instead of holes in a pure-black canvas.
  *
  * Emulator colour constraints (verified by calibration captures):
  *  - GColor carries only 2 bits per channel on this SDK (GColorFromRGB
- *    shifts every channel >>6), so lightness has exactly four steps
- *    (framebuffer bytes 0/33/66/100). PAGE_BG and CARD_FILL are adjacent
- *    steps: the subtlest two-tone difference this display can express.
+ *    shifts every channel >>6), so each channel has four steps. Card hues
+ *    are muted (hue mixed with grey); frame plates lighten the same hue one
+ *    step in every channel so the border stays visible against the page.
  *  - Only window/layer background colours and text colours render reliably
  *    on this emulator build; graphics primitives (fills with corner radii,
  *    rounded-rect strokes, nested fills) mis-render. Cards are therefore
@@ -37,12 +37,34 @@ typedef int display_large_not_selected_t;
 #define CELL_FRAME_W 2         // visible border thickness of the card frame
 #define TEXT_PAD_X 5           // horizontal breathing room inside each card
 
-// Surfaces: four lightness steps exist (see header comment); the page sits
-// one step below the cards, the card frame one step above the surface.
-#define PAGE_BG    GColorFromRGB(0x40, 0x40, 0x40)  // step 1: charcoal page
-#define CARD_FILL  GColorFromRGB(0x80, 0x80, 0x80)  // step 2: card surface
-#define CELL_FRAME GColorFromRGB(0xC0, 0xC0, 0xC0)  // step 3: card border plate
-#define HEADER_INK GColorWhite                      // step 3: header ink on page
+// Surfaces: the page is charcoal; each card is a saturated hue with a
+// lighter tint of the same hue as its frame plate (see header comment).
+#define PAGE_BG    GColorFromRGB(0xC0, 0xC0, 0xC0)  // charcoal page
+#define HEADER_INK GColorBlack                      // header ink on page
+
+// Per-cell card colours, indexed by CellIndex (GRID, LOAD, BAT, PV).
+// Muted (desaturated) hues: each surface mixes its hue with grey so the
+// cards stay colourful without shouting. Frame plates are the same hue
+// lightened one step in every channel; ink is white on all surfaces for
+// contrast (the muted surfaces are mid-dark).
+static const GColor s_card_fill[NUM_CELLS] = {
+    [CELL_GRID] = GColorFromRGB(0xAA, 0x55, 0x55), // muted brick red
+    [CELL_LOAD] = GColorFromRGB(0x55, 0xAA, 0x55), // muted sage green
+    [CELL_BAT]  = GColorFromRGB(0x55, 0x55, 0xAA), // muted slate blue
+    [CELL_PV]   = GColorFromRGB(0xAA, 0xAA, 0x55), // muted mustard
+};
+static const GColor s_plate_color[NUM_CELLS] = {
+    [CELL_GRID] = GColorFromRGB(0xFF, 0xAA, 0xAA), // rose plate
+    [CELL_LOAD] = GColorFromRGB(0xAA, 0xFF, 0xAA), // mint plate
+    [CELL_BAT]  = GColorFromRGB(0xAA, 0xAA, 0xFF), // periwinkle plate
+    [CELL_PV]   = GColorFromRGB(0xFF, 0xFF, 0xAA), // pale yellow plate
+};
+static const GColor s_card_ink[NUM_CELLS] = {
+    [CELL_GRID] = GColorBlack,
+    [CELL_LOAD] = GColorBlack,
+    [CELL_BAT]  = GColorBlack,
+    [CELL_PV]   = GColorBlack,
+};
 
 static TextLayer *s_title_layer;
 static TextLayer *s_updated_layer;
@@ -73,7 +95,7 @@ void display_build(Window *window) {
 
   const int col_w = w / 2;
 
-  // Charcoal page; the cards sit one lightness step above it.
+  // Charcoal page; the coloured cards sit on top of it.
   window_set_background_color(window, PAGE_BG);
 
   GFont f_title = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
@@ -118,27 +140,28 @@ void display_build(Window *window) {
     const int content_h = label_h + v1_h + (has_sub ? bat_value_h : 0);
     const int top = surface.origin.y + (surface.size.h - content_h) / 2;
 
-    // Border plate: opaque light step-3 rectangle behind the surface.
+    // Border plate: opaque lighter tint of the card hue behind the surface.
     TextLayer *plate = text_layer_create(frame);
-    text_layer_set_background_color(plate, CELL_FRAME);
+    text_layer_set_background_color(plate, s_plate_color[i]);
     text_layer_set_text(plate, "");
     layer_add_child(window_layer, text_layer_get_layer(plate));
     s_plate_layers[i] = plate;
 
-    // Card surface: opaque step-2 rectangles tiling the inset area exactly
+    // Card surface: opaque rectangles tiling the inset area exactly
     // (head filler + label band + value band), leaving the plate visible as
     // a frame around the card.
     TextLayer *filler = text_layer_create(
         GRect(surface.origin.x, surface.origin.y,
               surface.size.w, top - surface.origin.y));
-    text_layer_set_background_color(filler, CARD_FILL);
+    text_layer_set_background_color(filler, s_card_fill[i]);
     text_layer_set_text(filler, "");
     layer_add_child(window_layer, text_layer_get_layer(filler));
     s_filler_layers[i] = filler;
 
     TextLayer *label = text_layer_create(
         GRect(surface.origin.x, top, surface.size.w, label_h));
-    text_layer_set_background_color(label, CARD_FILL);
+    text_layer_set_background_color(label, s_card_fill[i]);
+    text_layer_set_text_color(label, s_card_ink[i]);
     text_layer_set_font(label, f_small);
     text_layer_set_text_alignment(label, GTextAlignmentCenter);
     text_layer_set_text(label, s_labels[i]);
@@ -146,7 +169,8 @@ void display_build(Window *window) {
 
     TextLayer *value = text_layer_create(
         GRect(surface.origin.x, top + label_h, surface.size.w, v1_h));
-    text_layer_set_background_color(value, CARD_FILL);
+    text_layer_set_background_color(value, s_card_fill[i]);
+    text_layer_set_text_color(value, s_card_ink[i]);
     text_layer_set_font(value, f_value);
     text_layer_set_text_alignment(value, GTextAlignmentCenter);
     text_layer_set_text(value, "--");
@@ -158,7 +182,8 @@ void display_build(Window *window) {
       TextLayer *sub = text_layer_create(
           GRect(surface.origin.x, top + label_h + v1_h, surface.size.w,
                 surface.origin.y + surface.size.h - top - label_h - v1_h));
-      text_layer_set_background_color(sub, CARD_FILL);
+      text_layer_set_background_color(sub, s_card_fill[i]);
+      text_layer_set_text_color(sub, s_card_ink[i]);
       text_layer_set_font(sub, f_value);
       text_layer_set_text_alignment(sub, GTextAlignmentCenter);
       text_layer_set_text(sub, "--");
