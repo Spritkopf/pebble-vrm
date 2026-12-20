@@ -72,7 +72,6 @@ static TextLayer *s_status_layer;
 static TextLayer *s_value_layers[NUM_CELLS];
 static TextLayer *s_sub_layers[NUM_CELLS]; // second line, Bat card only
 static TextLayer *s_plate_layers[NUM_CELLS];
-static TextLayer *s_filler_layers[NUM_CELLS];
 
 static const char *const s_labels[NUM_CELLS] = {
     "Grid", "Load", "Bat", "PV",
@@ -124,21 +123,18 @@ void display_build(Window *window) {
   text_layer_set_text(s_status_layer, "Loading...");
   layer_add_child(window_layer, text_layer_get_layer(s_status_layer));
 
-  // Vertical placement inside each cell: label on top, value(s) below, the
-  // block centred within the card surface. The Bat card stacks two values
-  // (SOC above battery power); every other card has a single value.
+  // Vertical placement inside each cell: the label is pinned to the top of
+  // the card surface (horizontally centred), and the value band(s) tile the
+  // rest of the surface exactly, so every card is filled edge-to-edge with
+  // its hue. The Bat card splits the remaining height between SOC and
+  // battery power; every other card gives it all to the single value.
   const int label_h = 16;
-  const int value_h = 32;
-  const int bat_value_h = 30;
 
   for (int i = 0; i < NUM_CELLS; i++) {
     const GRect slot = cell_slot(i, w, h);
     const GRect frame = grect_inset(slot, GEdgeInsets(CELL_GUTTER));
     const GRect surface = grect_inset(frame, GEdgeInsets(CELL_FRAME_W));
     const bool has_sub = (i == CELL_BAT);
-    const int v1_h = has_sub ? bat_value_h : value_h;
-    const int content_h = label_h + v1_h + (has_sub ? bat_value_h : 0);
-    const int top = surface.origin.y + (surface.size.h - content_h) / 2;
 
     // Border plate: opaque lighter tint of the card hue behind the surface.
     TextLayer *plate = text_layer_create(frame);
@@ -147,19 +143,9 @@ void display_build(Window *window) {
     layer_add_child(window_layer, text_layer_get_layer(plate));
     s_plate_layers[i] = plate;
 
-    // Card surface: opaque rectangles tiling the inset area exactly
-    // (head filler + label band + value band), leaving the plate visible as
-    // a frame around the card.
-    TextLayer *filler = text_layer_create(
-        GRect(surface.origin.x, surface.origin.y,
-              surface.size.w, top - surface.origin.y));
-    text_layer_set_background_color(filler, s_card_fill[i]);
-    text_layer_set_text(filler, "");
-    layer_add_child(window_layer, text_layer_get_layer(filler));
-    s_filler_layers[i] = filler;
-
+    // Label band pinned to the top of the card surface.
     TextLayer *label = text_layer_create(
-        GRect(surface.origin.x, top, surface.size.w, label_h));
+        GRect(surface.origin.x, surface.origin.y, surface.size.w, label_h));
     text_layer_set_background_color(label, s_card_fill[i]);
     text_layer_set_text_color(label, s_card_ink[i]);
     text_layer_set_font(label, f_small);
@@ -167,8 +153,14 @@ void display_build(Window *window) {
     text_layer_set_text(label, s_labels[i]);
     layer_add_child(window_layer, text_layer_get_layer(label));
 
+    // Value band(s): opaque rectangles tiling the rest of the surface
+    // exactly, leaving the plate visible only as a frame around the card.
+    const int rest_y = surface.origin.y + label_h;
+    const int rest_h = surface.origin.y + surface.size.h - rest_y;
+
     TextLayer *value = text_layer_create(
-        GRect(surface.origin.x, top + label_h, surface.size.w, v1_h));
+        GRect(surface.origin.x, rest_y, surface.size.w,
+              has_sub ? rest_h / 2 : rest_h));
     text_layer_set_background_color(value, s_card_fill[i]);
     text_layer_set_text_color(value, s_card_ink[i]);
     text_layer_set_font(value, f_value);
@@ -180,8 +172,8 @@ void display_build(Window *window) {
     if (has_sub) {
       // Second line of the Bat card: battery power below the SOC.
       TextLayer *sub = text_layer_create(
-          GRect(surface.origin.x, top + label_h + v1_h, surface.size.w,
-                surface.origin.y + surface.size.h - top - label_h - v1_h));
+          GRect(surface.origin.x, rest_y + rest_h / 2, surface.size.w,
+                rest_h - rest_h / 2));
       text_layer_set_background_color(sub, s_card_fill[i]);
       text_layer_set_text_color(sub, s_card_ink[i]);
       text_layer_set_font(sub, f_value);
@@ -210,10 +202,6 @@ void display_destroy(void) {
     if (s_plate_layers[i]) {
       text_layer_destroy(s_plate_layers[i]);
       s_plate_layers[i] = NULL;
-    }
-    if (s_filler_layers[i]) {
-      text_layer_destroy(s_filler_layers[i]);
-      s_filler_layers[i] = NULL;
     }
     if (s_sub_layers[i]) {
       text_layer_destroy(s_sub_layers[i]);

@@ -17,9 +17,9 @@ static void inbox_received_handler(DictionaryIterator *iter, void *context) {
   if (t) display_set_value(CELL_GRID, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_AC_LOAD);
   if (t) display_set_value(CELL_LOAD, t->value->cstring);
-  t = dict_find(iter, MESSAGE_KEY_BATTERY_SOC);
-  if (t) display_set_value(CELL_BAT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_BATTERY_POWER);
+  if (t) display_set_value(CELL_BAT, t->value->cstring);
+  t = dict_find(iter, MESSAGE_KEY_BATTERY_SOC);
   if (t) display_set_sub_value(CELL_BAT, t->value->cstring);
   t = dict_find(iter, MESSAGE_KEY_PV_PRODUCTION);
   if (t) display_set_value(CELL_PV, t->value->cstring);
