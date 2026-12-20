@@ -92,23 +92,25 @@ void display_build(Window *window) {
   const int w = bounds.size.w;
   const int h = bounds.size.h;
 
-  const int col_w = w / 2;
-
   // Charcoal page; the coloured cards sit on top of it.
   window_set_background_color(window, PAGE_BG);
 
-  GFont f_title = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  GFont f_small = fonts_get_system_font(FONT_KEY_GOTHIC_14);
+  GFont f_title = fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD);
+  GFont f_small = fonts_get_system_font(FONT_KEY_GOTHIC_18);
+  GFont f_label = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   GFont f_value = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
 
-  s_title_layer = text_layer_create(GRect(4, 2, col_w, 20));
+  // Header row 1: app title (left) + current time (right); row 2: status line.
+  const int time_w = 52;
+
+  s_title_layer = text_layer_create(GRect(2, 0, w - 4 - time_w, 28));
   text_layer_set_font(s_title_layer, f_title);
   text_layer_set_background_color(s_title_layer, PAGE_BG);
   text_layer_set_text_color(s_title_layer, HEADER_INK);
   text_layer_set_text(s_title_layer, "Victron VRM");
   layer_add_child(window_layer, text_layer_get_layer(s_title_layer));
 
-  s_updated_layer = text_layer_create(GRect(col_w, 3, col_w - 4, 18));
+  s_updated_layer = text_layer_create(GRect(w - 2 - time_w, 0, time_w, 28));
   text_layer_set_font(s_updated_layer, f_small);
   text_layer_set_background_color(s_updated_layer, PAGE_BG);
   text_layer_set_text_color(s_updated_layer, HEADER_INK);
@@ -116,7 +118,7 @@ void display_build(Window *window) {
   text_layer_set_text(s_updated_layer, "");
   layer_add_child(window_layer, text_layer_get_layer(s_updated_layer));
 
-  s_status_layer = text_layer_create(GRect(4, 22, w - 8, 18));
+  s_status_layer = text_layer_create(GRect(2, 28, w - 4, 22));
   text_layer_set_font(s_status_layer, f_small);
   text_layer_set_background_color(s_status_layer, PAGE_BG);
   text_layer_set_text_color(s_status_layer, HEADER_INK);
@@ -128,7 +130,7 @@ void display_build(Window *window) {
   // rest of the surface exactly, so every card is filled edge-to-edge with
   // its hue. The Bat card splits the remaining height between SOC and
   // battery power; every other card gives it all to the single value.
-  const int label_h = 16;
+  const int label_h = 22;
 
   for (int i = 0; i < NUM_CELLS; i++) {
     const GRect slot = cell_slot(i, w, h);
@@ -148,7 +150,7 @@ void display_build(Window *window) {
         GRect(surface.origin.x, surface.origin.y, surface.size.w, label_h));
     text_layer_set_background_color(label, s_card_fill[i]);
     text_layer_set_text_color(label, s_card_ink[i]);
-    text_layer_set_font(label, f_small);
+    text_layer_set_font(label, f_label);
     text_layer_set_text_alignment(label, GTextAlignmentCenter);
     text_layer_set_text(label, s_labels[i]);
     layer_add_child(window_layer, text_layer_get_layer(label));
