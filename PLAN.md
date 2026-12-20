@@ -252,3 +252,87 @@ Cell order in code is GRID, LOAD, BAT, PV (`CELL_GRID … CELL_PV` in `display.h
 - `display_small.c`: plain centred text layers per quadrant (no card plates), 44 px header. The 2×2 rewrite also fixed the previously blank Bat value row on basalt/chalk, which was tied to the old full-width-row geometry.
 
 Verified with emulator screenshots on emery (large) and basalt + chalk (small).
+
+---
+
+## Sub-Task 5: Configurable Backlight Timeout on Launch (DONE — implemented & verified on emery; basalt deferred)
+
+**Goal:** when the app starts, force the backlight on and auto-disable it after a user-configurable duration, set via a slider on the settings page.
+
+### Requirements
+
+- On app start: `light_enable(true)`, then a one-shot timer that calls `light_enable(false)` after N seconds.
+- **Any button press re-arms** (UP/DOWN/SELECT): each click forces the backlight back on and restarts the N-second timer (no-op when the setting is "System default" — the system already wakes the backlight on button presses itself). BACK is deliberately excluded — it must keep the system default pop/leave-app behavior (see design note below).
+- N is configured on the pkjs settings page as a **slider** with 9 stops:
+  - leftmost = **"System default"** (no override — the watch's own backlight setting governs);
+  - then **3 s, 4 s, 5 s, 6 s, 7 s, 8 s, 9 s**, rightmost = **10 s**.
+- "System default" means the app does **not** call `light_enable` at all (backlight stays fully under system control).
+
+### Design
+
+**1. Slider mapping (pkjs settings page).**
+
+- `<input type="range" min="0" max="8" step="1">` — index `i` maps to seconds: `i == 0` → system default (stored as `0`); `i >= 1` → `i + 2` seconds (3…10, rightmost = 10 s).
+- Live readout next to the slider showing the current choice ("System default" / "3 s" … "10 s"), tick labels under the track, styled to match the existing coral-accent form.
+- Prefilled from `localStorage` on page open; default `0` (system default) on first run.
+
+**2. Persistence.**
+
+- New `localStorage` key `vrm_backlight_timeout_s` (integer seconds, `0` = system default), following the existing `vrm_` key convention.
+- The save flow appends `&backlight_timeout=<n>` to the `pebblejs://close#` payload alongside `installation_id`/`token`; `webviewclosed` parses it, range-checks it (`0` or `3…10`, else ignore), stores it, and pushes it to the watch.
+
+**3. Delivery to the C app — new AppMessage key.**
+
+- `package.json` messageKeys: add `"BACKLIGHT_TIMEOUT": 9` (next free index; payload is a single compact uint8 — seconds, `0` = system default).
+- pkjs sends `BACKLIGHT_TIMEOUT` on `ready` (proactive, like the initial `refresh()`) and again after a config save. It is **not** piggybacked on the 30 s auto-refresh — re-sending every poll would restart the timer repeatedly.
+- Startup-race caveat (known gotcha): this is a JS→watch message, and the watch opens its inbox at launch before pypkjs connects, so delivery on `ready` is reliable in practice; if it is ever missed the app simply stays on system default until the next config save.
+
+**4. C app behavior (shared shell `src/c/victron-vrm-app.c`).**
+
+- This is lifecycle/backlight logic, not rendering — it belongs in the platform-agnostic shell, **not** in `display_large.c`/`display_small.c` (no display-variant changes; `display.h` untouched).
+- State: `s_backlight_timeout_s` (default `0`) and a single `AppTimer *s_backlight_timer`.
+- Shared helper `prv_backlight_rearm()`: stops any pending timer, then (if `s_backlight_timeout_s > 0`) `light_enable(true)` + `app_timer_register(n * 1000, …)` → handler calls `light_enable(false)` and clears the pointer. No-op when the setting is `0`.
+- On `BACKLIGHT_TIMEOUT` receipt (apply only when the value **changes**, so duplicate sends are no-ops):
+  - stop/remove any pending timer;
+  - if `n > 0`: `light_enable(true)` + register the timer (same as re-arm);
+  - if `n == 0`: `light_enable(false)` (hand backlight back to automatic control).
+- **Re-arm on button press (UP/DOWN/SELECT only):** subscribe UP/DOWN/SELECT in the click-config provider instead of SELECT alone; every handler calls `prv_backlight_rearm()`. SELECT additionally sends `REFRESH` as today. When the setting is `0`, re-arm is a no-op (system handles wake-on-press). **BACK must NOT be subscribed:** per pebble.h ("About the Back button"), subscribing it overrides the system default (pop previous window / leave the app when it's the only window) — an earlier version subscribed it and broke app exit (fixed: BACK unsubscribed, system default restored). Re-arming on BACK would also be pointless: the app exits immediately and `prv_deinit` hands the backlight back to the system.
+- On `prv_deinit`: stop the pending timer and, if we forced the backlight on, `light_enable(false)` so the system regains control on app exit.
+- `APP_LOG` lines on apply/timeout for verification (qemu's framebuffer does not encode backlight state, so logs are the observable signal).
+
+**5. Files touched.**
+
+- `package.json` — `BACKLIGHT_TIMEOUT: 9` message key.
+- `src/pkjs/index.js` — slider + readout in `buildConfigPage`, `localStorage` persistence, `webviewclosed` parsing, send on `ready`/save.
+- `src/c/victron-vrm-app.c` — timer state, apply/stop logic, deinit cleanup.
+- No changes to `display.h`, `display_large.c`, `display_small.c`.
+
+### Verification plan
+
+1. `.venv/bin/pebble build` with `DEV_CREDS=1` — all 7 platforms compile (logic is in the shared shell, so it builds everywhere; functional testing is emery-only for now, basalt deferred — see Decisions).
+2. Emulator (**emery only**) with `--logs`:
+   - default path logs no `light_enable` activity (system default);
+   - after moving the slider via `pebble emu-app-config` in a browser and saving, the watch logs the applied timeout and the timer firing;
+   - button-press re-arm: `pebble emu-button click up|down|select|back` each logs a re-arm (timer restarted, backlight forced on again) when a timeout is set; no-op logs when system default.
+3. Config-page save script extended for the new param, headlessly unit-tested in both `return_to` and default modes (as done for credentials in Sub-Task 3).
+4. Edge cases: first run (no localStorage → system default), invalid/out-of-range value ignored, config change while app running re-arms the timer.
+
+### Verification results (all passed)
+
+- **Build:** `DEV_CREDS=1 .venv/bin/pebble build` — all 7 platforms compile. Deviation: this SDK fork exposes `app_timer_cancel()`, not `app_timer_stop()` (used the former; the timer handler NULLs the handle on fire, so an elapsed timer is never cancelled).
+- **Headless unit test** (24 assertions, Node + vm stubs of Pebble/localStorage/DOM): slider geometry (`max="8"`, 9 tick labels), prefill mapping (0 s→idx 0, 3 s→1, 7 s→5, 10 s→8), live readout labels, save payload in both `pebblejs://close#` and `?return_to=` modes (pypkjs passes `…/close?`, so the page's separator-less concatenation yields a valid URL), `webviewclosed` persistence + sanitization (invalid `2`→`0`), legacy responses without the param keep the stored value, `ready` pushes the setting.
+- **Emery emulator (logs; framebuffer doesn't encode backlight state):**
+  - default path: Select/Up/Down/Back each logged `Backlight re-arm skipped (system default)` — no `light_enable` calls;
+  - config save driven headlessly via `curl http://localhost:<port>/close?backlight_timeout=7` (emu-app-config's `/close` endpoint delivers the same `webviewclosed` a browser save would): C logged `Backlight timeout setting changed: 0 -> 7 s` + `Backlight forced on, auto-off after 7 s`, then `Backlight timeout elapsed` at exactly +7 s;
+  - re-arm while active: Up click restarted the timer (`forced on` → elapsed +7 s later);
+  - duplicate save (same value 7): pkjs re-sent `BACKLIGHT_TIMEOUT:7` but the C app made it a no-op (no timer restart) — change-detection works;
+  - persistence: `vrm_backlight_timeout_s` = `7` in pypkjs `localstorage/<uuid>.{dir,dat}`; the real page served by pypkjs prefilled the slider at `value="5"` (7 s) on reopen;
+  - 30 s auto-refresh does not re-send the setting (no timer restarts between saves).
+- Emulator stopped after testing (`qemu-pebble` + `pypkjs` killed).
+- **Post-verification fix (back button):** the initial implementation subscribed `BUTTON_ID_BACK` to the re-arm handler, which overrode the system default back behavior (pop window / leave the app — pebble.h "About the Back button") and broke app exit. Fixed by **not subscribing BACK**; re-arm remains on UP/DOWN/SELECT. Re-verified on emery: launch push from persisted localStorage (`changed: 7 -> 5` on config save proves the `ready` push delivered 7), Up re-arms (`forced on, auto-off after 5 s`), and Back click exits to the watchface (screenshot confirms).
+
+### Decisions (confirmed by user)
+
+- **Re-triggering:** re-arm on button press (UP/DOWN/SELECT), plus on launch and on config change while running. SELECT keeps its existing `REFRESH` behavior. BACK keeps the system default (pop/leave app) — it is not subscribed for re-arm (subscribing it broke app exit; re-arming on an exiting app is pointless).
+- **"System default" semantics:** confirmed — *no override at all* (no `light_enable` calls); the watch's own backlight setting governs, including wake-on-button-press.
+- **Platform scope:** logic in the shared shell applies to **all 7 platforms** (`light_enable` exists everywhere). Functional testing now on **emery only**; **basalt verification is a separate follow-up task**.

@@ -2,6 +2,26 @@
 
 A Pebble watchapp/watchface written in C using the Pebble SDK.
 
+![Victron VRM watchapp on an emery (Pebble Time 2) emulator](screenshot.png)
+
+## Features
+
+- **Live VRM telemetry** — fetches solar/grid/battery data from the Victron
+  VRM API (via PebbleKit JS) and shows it in a 2×2 grid: net **Grid** flow
+  (import/export), household **Load**, battery **SOC + charge/discharge
+  power**, and **PV** production.
+- **Configurable backlight timeout** — forces the backlight on when the app
+  launches and on button press (Up/Down/Select), then switches it off again
+  after a configurable duration. The settings page offers a slider from
+  *System default* (no override — the watch's own backlight setting governs)
+  up to 10 s. The Back button keeps the watch's default behavior (quit the
+  app) and is not re-armed.
+- **Phone-side configuration** — installation ID and API token are entered on
+  the phone (the app's Settings entry) and persisted in pkjs `localStorage`,
+  overriding the build-time dev fallback.
+- **Automatic refresh** — telemetry is polled every 30 s while the app is
+  open; Select forces an immediate refresh.
+
 ## Building & running
 
 ```sh

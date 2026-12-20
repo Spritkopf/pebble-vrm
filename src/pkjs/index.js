@@ -264,6 +264,29 @@ function stopAutoRefresh() {
 // it when present so the save loop is testable on the dev PC. On a phone the
 // param is absent and the pebblejs://close# default applies.
 
+// --- backlight timeout setting ---------------------------------------------
+// Stored value is seconds: 0 = "system default" (no override — the watch's
+// own backlight setting governs), otherwise 3..10. The settings-page slider
+// has 8 stops (index i): i == 0 -> system default (0), i >= 1 -> i + 2
+// seconds (3..10).
+
+var BACKLIGHT_TIMEOUT_KEY = "vrm_backlight_timeout_s";
+
+function sanitizeBacklightTimeout(v) {
+  var n = parseInt(v, 10);
+  if (isNaN(n)) return 0;
+  if (n === 0 || (n >= 3 && n <= 10)) return n;
+  return 0; // invalid -> system default
+}
+
+function getBacklightTimeout() {
+  return sanitizeBacklightTimeout(localStorage.getItem(BACKLIGHT_TIMEOUT_KEY));
+}
+
+function sendBacklightTimeout() {
+  sendToWatch({ BACKLIGHT_TIMEOUT: getBacklightTimeout() });
+}
+
 function escAttr(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -290,7 +313,10 @@ var GEAR_SVG =
   'M12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"' +
   '/></svg>';
 
-function buildConfigPage(currentId, currentToken) {
+function buildConfigPage(currentId, currentToken, currentTimeoutS) {
+  // Slider index for the current setting: 0 -> 0 (system default),
+  // seconds s (3..10) -> s - 2.
+  var blIdx = currentTimeoutS === 0 ? 0 : Math.min(8, Math.max(1, currentTimeoutS - 2));
   return (
     '<!DOCTYPE html><html lang="en"><head>' +
     '<meta charset="utf-8">' +
@@ -315,6 +341,13 @@ function buildConfigPage(currentId, currentToken) {
     "button:hover{background:#fff8f7}" +
     "button:active{background:#fdf0ee}" +
     "button:focus-visible{outline:2px solid #fa4a36;outline-offset:2px}" +
+    "input[type=range]{width:100%;box-sizing:border-box;padding:0;border:none;" +
+    "background:transparent;accent-color:#fa4a36;height:28px;cursor:pointer}" +
+    "input[type=range]:focus{box-shadow:none}" +
+    ".slider-row{display:flex;align-items:center;gap:12px}" +
+    "#blval{flex:0 0 96px;font-size:14px;color:#3d3a44;text-align:right}" +
+    ".ticks{display:flex;justify-content:space-between;margin-right:108px;" +
+    "font-size:11px;color:#999}" +
     ".hint{margin:18px 0 0;font-size:13px;line-height:1.5;color:#999}" +
     "</style></head><body>" +
     '<div class="page">' +
@@ -327,6 +360,15 @@ function buildConfigPage(currentId, currentToken) {
     escAttr(currentId) + '">' +
     '<label for="tok">Access token</label>' +
     '<input id="tok" name="token" value="' + escAttr(currentToken) + '">' +
+    '<label for="bl">Backlight timeout</label>' +
+    '<div class="slider-row">' +
+    '<input type="range" id="bl" name="backlight_timeout" min="0" max="8" step="1" value="' +
+    blIdx + '">' +
+    '<span id="blval"></span>' +
+    '</div>' +
+    '<div class="ticks"><span>Default</span><span>3 s</span><span>4 s</span>' +
+    '<span>5 s</span><span>6 s</span><span>7 s</span><span>8 s</span>' +
+    '<span>9 s</span><span>10 s</span></div>' +
     '<button type="submit">' + GEAR_SVG + "Save</button>" +
     '<p class="hint">The watch refreshes automatically after saving. ' +
     "Clearing a field removes that credential.</p>" +
@@ -343,8 +385,15 @@ function buildConfigPage(currentId, currentToken) {
     "var tok=document.getElementById('tok').value.trim();" +
     "var base=getQueryParam('return_to')||'pebblejs://close#';" +
     "document.location=base+'installation_id='+encodeURIComponent(id)+" +
-    "'&token='+encodeURIComponent(tok);" +
+    "'&token='+encodeURIComponent(tok)+'&backlight_timeout='+blSeconds();" +
     "});" +
+    "var bl=document.getElementById('bl');" +
+    "function blSeconds(){var i=parseInt(bl.value,10);return i===0?0:i+2;}" +
+    "function blLabel(s){return s===0?'System default':s+' s';}" +
+    "var blval=document.getElementById('blval');" +
+    "function blUpdate(){blval.textContent=blLabel(blSeconds());}" +
+    "bl.addEventListener('input',blUpdate);" +
+    "blUpdate();" +
     "</script></body></html>"
   );
 }
@@ -353,8 +402,10 @@ function buildConfigPage(currentId, currentToken) {
 
 Pebble.addEventListener("ready", function () {
   console.log("pkjs ready");
-  // Proactive initial fetch: avoids the startup AppMessage race (the watch's
+  // Push the backlight timeout setting first (independent of credentials),
+  // then fetch proactively: avoids the startup AppMessage race (the watch's
   // launch message can be sent before pkjs is connected and would be lost).
+  sendBacklightTimeout();
   refresh();
   startAutoRefresh();
 });
@@ -362,7 +413,7 @@ Pebble.addEventListener("ready", function () {
 Pebble.addEventListener("showConfiguration", function () {
   stopAutoRefresh();
   var creds = getCredentials();
-  var html = buildConfigPage(creds.id, creds.token);
+  var html = buildConfigPage(creds.id, creds.token, getBacklightTimeout());
   Pebble.openURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
 });
 
@@ -387,6 +438,13 @@ Pebble.addEventListener("webviewclosed", function (e) {
   if (params.token !== undefined) {
     localStorage.setItem("vrm_token", params.token);
   }
+  if (params.backlight_timeout !== undefined) {
+    localStorage.setItem(
+      BACKLIGHT_TIMEOUT_KEY,
+      String(sanitizeBacklightTimeout(params.backlight_timeout))
+    );
+  }
+  sendBacklightTimeout();
   refresh();
   startAutoRefresh();
 });
