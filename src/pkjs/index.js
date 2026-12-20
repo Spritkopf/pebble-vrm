@@ -42,11 +42,32 @@ function fmtPct(p) {
   return Math.round(p) + "%";
 }
 
-function nowHHMM() {
-  var d = new Date();
+// Each diagnostics record carries `timestamp`: the epoch second at which VRM
+// logged that value server-side. Render it in the phone's local time (the
+// epoch is UTC; `Date` converts to the local timezone).
+function fmtHHMM(epochS) {
+  var d = new Date(epochS * 1000);
   var h = d.getHours();
   var m = d.getMinutes();
   return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+}
+
+// Relative age of the newest data point, kept compact so the status line
+// (196 px on emery) never wraps: worst realistic case "365d 23h ago (stale)".
+function fmtAge(ageS) {
+  if (typeof ageS !== "number" || !isFinite(ageS)) return "";
+  if (ageS < 0) ageS = 0; // guard against phone/server clock skew
+  if (ageS < 60) return Math.floor(ageS) + "s ago";
+  var m = Math.floor(ageS / 60);
+  if (m < 60) return m + " min ago";
+  var h = Math.floor(m / 60);
+  if (h < 24) {
+    var mm = m % 60;
+    return mm === 0 ? h + "h ago" : h + "h " + mm + "m ago";
+  }
+  var d = Math.floor(h / 24);
+  var hh = h % 24;
+  return hh === 0 ? d + "d ago" : d + "d " + hh + "h ago";
 }
 
 // --- diagnostics parsing (mirrors scripts/verify_vrm.py) ------------------
@@ -164,6 +185,7 @@ function parseMetrics(body) {
     loadW: loadW,
     socPct: socPct,
     battW: battW,
+    newest: newest,
     ageS: ageS,
   };
 }
@@ -210,7 +232,9 @@ function refresh() {
         return;
       }
       var m = parseMetrics(body);
-      var updated = nowHHMM();
+      // Header time = when the data was logged server-side (newest record
+      // timestamp), not when we fetched it. "--" if no timestamps came back.
+      var updated = m.newest > 0 ? fmtHHMM(m.newest) : "--";
       var payload = {
         GRID: fmtW(m.gridFlowW),
         PV_PRODUCTION: fmtW(m.pvW),
@@ -219,10 +243,11 @@ function refresh() {
         BATTERY_POWER: fmtW(m.battW),
         UPDATED: updated,
       };
-      payload.STATUS =
-        m.ageS !== null && m.ageS > STALE_AFTER_S
-          ? "Updated " + updated + " (stale)"
-          : "Updated " + updated;
+      // Status line = relative data age (+ stale marker). Kept short so it
+      // never wraps on the 196 px status layer.
+      var status = m.ageS !== null ? fmtAge(m.ageS) : "No data timestamp";
+      if (m.ageS !== null && m.ageS > STALE_AFTER_S) status += " (stale)";
+      payload.STATUS = status;
       sendToWatch(payload);
     } else if (xhr.status === 401 || xhr.status === 403) {
       sendToWatch({ STATUS: "Auth failed (" + xhr.status + ")" });

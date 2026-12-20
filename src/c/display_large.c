@@ -100,7 +100,8 @@ void display_build(Window *window) {
   GFont f_label = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
   GFont f_value = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
 
-  // Header row 1: app title (left) + current time (right); row 2: status line.
+  // Header row 1: app title (left) + last data-update time (right); row 2:
+  // status line (relative data age).
   const int time_w = 52;
 
   s_title_layer = text_layer_create(GRect(2, 0, w - 4 - time_w, 28));
