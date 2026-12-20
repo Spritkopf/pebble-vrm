@@ -58,6 +58,20 @@ The emulator stays alive after `install` returns (`App install succeeded.`).
 
 `emu-app-config`: pypkjs serves the data-URI page at `http://localhost:<pypkjs-port>/config/<uuid>/` and opens it in a browser, passing its own `/close` URL as `?return_to=…` (on a phone the param is absent and the `pebblejs://close#` default applies). Saving round-trips through pkjs `localStorage` (persisted under `<persist-dir>/localstorage/<uuid>.{dat,dir}`) and refreshes the watch.
 
+## Editor support (clangd)
+
+The coredevices pebble-tool fork has a native `compile-commands` command — no bear/compilation-database hacks needed:
+
+```sh
+.venv/bin/pebble build                 # once first, so generated headers + build/c4che/<platform>_cache.py exist
+.venv/bin/pebble compile-commands      # writes compile_commands.json to the repo root
+```
+
+- It re-runs `waf configure`, then uses the SDK's built-in `waf clangdb` (SDK ≥ 4.34; older SDKs get hand-reconstructed entries from the waf cache) to record the **exact** compile commands the build runs — same flags, defines, and include paths, including generated headers (`message_keys.auto.h`, `resource_ids.auto.h`).
+- Platform: defaults to **emery** if targeted (widest API surface — colour, `PBL_TOUCH`, etc.), else the first target platform; override with `--platform basalt`. Since the display variant is picked by `PBL_DISPLAY_WIDTH` at compile time, emery is the right choice for clangd.
+- It pins the absolute path to the bundled `arm-none-eabi-gcc` so clangd can query the cross-compiler for builtin headers (`stdint.h`, `stdbool.h`, …).
+- Re-run after changing `wscript`, includes, or target platforms. The file is a local dev artifact — do not commit it (not currently in `.gitignore`).
+
 ## Screenshots
 
 ```sh

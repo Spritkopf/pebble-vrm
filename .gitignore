@@ -11,3 +11,4 @@ build/
 # Local dev environment
 .venv/
 .tools/
+/compile_commands.json
