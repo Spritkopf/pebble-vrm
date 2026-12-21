@@ -90,6 +90,8 @@ wscript          Build rules — usually no need to edit
 By default this project is configured as a watchapp. To make it a watchface,
 set `pebble.watchapp.watchface` to `true` in `package.json`.
 
-## Documentation
+## AI Disclaimer
 
-Full SDK docs, tutorials, and API reference: <https://developer.repebble.com>
+This project is nearly completely created by an AI Agent under human supervision. It was mainly a research project
+on how well a local AI Agent (Qwen 4 35B A3B) can do. Some of the code and the documentation is still a but rough. 
+I'll try to clean this up before the 1.0.0 release
