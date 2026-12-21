@@ -25,6 +25,9 @@
     "capabilities": [
       "configurable"
     ],
+    "images": {
+      "screenshot": "https://raw.githubusercontent.com/Spritkopf/pebble-vrm/master/screenshot.png"
+    },
     "messageKeys": {
       "GRID": 0,
       "PV_PRODUCTION": 2,
